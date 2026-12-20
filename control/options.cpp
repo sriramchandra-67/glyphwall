@@ -1,0 +1,119 @@
+#include <glyphfall/app.hpp>
+#include <charconv>
+#include <cmath>
+#include <set>
+#include <stdexcept>
+namespace gf {
+int integer(const std::string& s, int lo, int hi) {
+    int v{};
+    auto [p, e] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (e != std::errc{} || p != s.data() + s.size() || v < lo || v > hi)
+        throw std::invalid_argument("Expected integer in " + std::to_string(lo) + ".." +
+                                    std::to_string(hi) + ", got '" + s + "'");
+    return v;
+}
+double number(const std::string& s, double lo, double hi) {
+    double v{};
+    auto [p, e] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (e != std::errc{} || p != s.data() + s.size() || !std::isfinite(v) || v < lo || v > hi)
+        throw std::invalid_argument("Invalid time '" + s + "'");
+    return v;
+}
+std::string Options::get(std::string k, std::string d) const {
+    return values.value(k, d);
+}
+Options::Options(const Args& a) {
+    if (a.empty())
+        throw std::invalid_argument("Missing command");
+    command = a[0];
+    std::set<std::string> allowed,
+        flags = {"mono", "color", "spaces", "replay", "json", "bench", "old-mono"};
+    if (command == "capture" || command == "set" || command == "playlist" || command == "next" ||
+        command == "prev" || command == "daemon")
+        allowed = {"transition", "duration-ms", "start-cols", "cols",  "direction", "fps",
+                   "seed",       "fit",         "mono",       "color", "spaces"};
+    if (command == "capture")
+        allowed.insert({"from", "to", "dir", "size", "times", "seconds", "old-time", "old-cols",
+                        "old-mono", "bench"});
+    else if (command == "daemon")
+        allowed.insert("backend");
+    else if (command == "status")
+        allowed.insert("json");
+    else if (command == "set" || command == "playlist" || command == "next" || command == "prev")
+        allowed.insert({"output", "replay"});
+    else if (command != "pause" && command != "resume" && command != "stop" && command != "toggle")
+        throw std::invalid_argument("Unknown command " + command);
+    bool positional = false;
+    for (size_t i = 1; i < a.size(); ++i) {
+        if (!positional && a[i] == "--") {
+            positional = true;
+            continue;
+        }
+        if (positional || !a[i].starts_with("--")) {
+            paths.push_back(a[i]);
+            continue;
+        }
+        auto opt = a[i].substr(2);
+        if (!allowed.contains(opt) || has(opt))
+            throw std::invalid_argument("Unknown or duplicate option --" + opt);
+        if (flags.contains(opt))
+            values[opt] = "true";
+        else {
+            if (++i == a.size() || a[i].empty() || a[i].starts_with("--"))
+                throw std::invalid_argument("Missing value for --" + opt);
+            values[opt] = a[i];
+        }
+    }
+    if (has("mono") && has("color"))
+        throw std::invalid_argument("Choose either --mono or --color");
+    if (paths.size() != size_t(command == "set" || command == "playlist"))
+        throw std::invalid_argument("Unexpected number of paths for " + command);
+    parseSettings(values);
+}
+Settings parseSettings(const Json& data, Settings s) {
+    for (auto& [k, v] : data.items()) {
+        std::string value = v.is_string() ? v.get<std::string>() : v.dump();
+        auto flag = [&]() {
+            if (value == "true")
+                return true;
+            if (value == "false")
+                return false;
+            throw std::invalid_argument("Expected boolean for " + k);
+        };
+        if (k == "transition") {
+            if (value == "fall")
+                s.effect = Effect::Fall;
+            else if (value == "wipe")
+                s.effect = Effect::Wipe;
+            else if (value == "none")
+                s.effect = Effect::None;
+            else
+                throw std::invalid_argument("Expected fall, wipe or none");
+        } else if (k == "direction") {
+            if (value != "left-to-right" && value != "right-to-left")
+                throw std::invalid_argument("Expected left-to-right or right-to-left");
+            s.rtl = value == "right-to-left";
+        } else if (k == "fit") {
+            if (value != "cover" && value != "contain")
+                throw std::invalid_argument("Expected cover or contain");
+            s.contain = value == "contain";
+        } else if (k == "duration-ms")
+            s.durationMs = integer(value, 0, 60000);
+        else if (k == "start-cols")
+            s.startCols = integer(value, 8, 1024);
+        else if (k == "cols")
+            s.cols = integer(value, 8, 1024);
+        else if (k == "fps")
+            s.fps = integer(value, 1, 240);
+        else if (k == "seed")
+            s.seed = integer(value, 0, 2147483647);
+        else if (k == "mono")
+            s.mono = flag();
+        else if (k == "color")
+            s.mono = !flag();
+        else if (k == "spaces")
+            s.spaces = flag();
+    }
+    return s;
+}
+} // namespace gf

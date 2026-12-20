@@ -1,0 +1,7 @@
+/build*/
+/bin/
+/demo-out/
+__pycache__/
+/evidence/
+/monitor/
+/inspection/

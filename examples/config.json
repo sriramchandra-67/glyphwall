@@ -1,0 +1,11 @@
+{
+  "transition": "fall",
+  "duration-ms": 2800,
+  "start-cols": 80,
+  "direction": "left-to-right",
+  "fit": "cover",
+  "mono": false,
+  "spaces": false,
+  "fps": 60,
+  "seed": 42
+}
