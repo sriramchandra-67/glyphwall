@@ -1,10 +1,19 @@
 # Glyphfall
 
-Glyphfall turns images and silent, looping videos into ASCII wallpaper. When you switch, the old image falls away in colored letters and the new one sharpens from big glyphs into fine detail.
+**ASCII live wallpaper for Linux.** The old wallpaper falls away in colored letters. The next image appears in large glyphs, then sharpens into detail. Use a photo or a silent, looping video.
 
-This is the initial Linux prototype. Native Wayland needs layer shell. The X11 backend is experimental. Building does not change your desktop settings or install a service.
+Glyphfall is a native C++ command-line app. It renders with OpenGL and decodes video with FFmpeg. A settled still stops redrawing; videos follow the source timing up to the selected FPS cap.
 
-## Build on Arch
+## What works today
+
+| | Status |
+| --- | --- |
+| **Wayland** | Needs `zwlr_layer_shell_v1`. Tested on Arch with Niri and in isolated KWin sessions. Existing wallpaper layers may cover it. Other desktop setups are not confirmed. |
+| **X11** | Experimental. Tested in isolated Xwayland, not on a full Xorg desktop. |
+| **GNOME Wayland / Windows** | No live wallpaper support in this version. |
+| **Install** | Build from source. Requires desktop OpenGL 4.3. No GUI, installer, or background service is installed for you. |
+
+## Build from source on Arch
 
 The package commands are for machines missing dependencies. They require administrative privileges. A working EGL driver with desktop OpenGL 4.3 is required. The XML protocols are bundled with their notices.
 
@@ -20,27 +29,30 @@ ctest --preset release
 
 The presets require CMake 3.21 or newer. A conventional build also works with `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release` and `cmake --build build -j6`. Rebuild after a major FFmpeg or other library upgrade. Build-tree binaries resolve assets from the source tree. Set `GLYPHFALL_ROOT` to the project directory to override this path.
 
-## First run
+## Try your first switch
 
-After building, run these commands from the project root inside your graphical session. Keep the `shaders/` and `fonts/` directories in place.
+In a terminal inside your graphical session, run this from the repository root:
 
 ```sh
 ./build/glyphfall daemon
 ```
 
-In a second terminal in the same directory, run each command separately. Give each picture a few seconds to settle.
+In a **second terminal** in the same directory, set the first image, then run the second command to see the falling-letter transition:
 
 ```sh
 ./build/glyphfall set examples/media/landscape.png --transition none
-./build/glyphfall set examples/media/scarlet.png
-./build/glyphfall set examples/media/motion.mp4 --transition wipe --direction right-to-left
-./build/glyphfall status --json
-./build/glyphfall stop
+./build/glyphfall set examples/media/scarlet.png --transition fall
 ```
 
-Start the daemon with `--backend wayland` or `--backend x11` to select explicitly. Auto prefers Wayland when the session exports a Wayland socket. A new daemon waits for a selection. Ctrl+C and `stop` remove its surfaces. A desktop shell or another wallpaper program may cover Glyphfall. On Niri with Quickshell, the default wallpaper can remain visible even while Glyphfall reports that it is rendering.
+To try a looping video with a different transition:
 
-## Change wallpapers
+```sh
+./build/glyphfall set examples/media/motion.mp4 --transition wipe --direction right-to-left
+```
+
+When you're done, run `./build/glyphfall stop` or press Ctrl+C in the daemon terminal.
+
+## Controls and configuration
 
 ```sh
 g=./build/glyphfall
@@ -71,7 +83,10 @@ g=./build/glyphfall
 | `--mono`, `--color`, `--spaces` | Use neutral ink, use source colors, or inspect the empty background. |
 | `--fps`, `--seed` | Default cap 60, range 1–240. Steady playback follows source cadence up to the cap. Default seed 42, range 0–2147483647. |
 
-## Offscreen demo and checks
+<details>
+<summary>Offscreen captures, troubleshooting, and development</summary>
+
+## Offscreen captures and development
 
 ```sh
 ./demo
@@ -93,3 +108,5 @@ For isolated desktop testing with KWin, D-Bus and Xwayland available, run `tests
 - A native Wayland compositor must advertise `zwlr_layer_shell_v1`. Check `wayland-info | grep zwlr_layer_shell_v1` if wayland-utils is installed. An Xwayland session inside an incompatible compositor cannot supply a native Wayland background. For X11 use an Xorg session with SHAPE 1.1 and preferably RandR 1.3 or newer. Desktop icon managers can cover lowered windows.
 - For automatic startup, add the absolute executable path followed by `daemon` to the session's startup commands. Bind `next`, `prev` and `toggle` through your window manager. [Optional Hyprland Lua example](examples/hyprland.lua) follows the [bind documentation](https://wiki.hypr.land/0.57.0/configuring/core/binds/) and [startup API](https://wiki.hypr.land/configuring/core/autostart/). Use absolute paths there if the binary is outside PATH.
 - See the [control protocol](control/README.md), [rendering notes](docs/architecture.md), [visual checklist](visual/README.md), [benchmarks](docs/benchmarks.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+</details>
