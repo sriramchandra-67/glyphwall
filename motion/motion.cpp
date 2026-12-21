@@ -126,7 +126,7 @@ struct Motion::Impl {
             if (lateral)
                 glUniform1i(5, s.rtl);
             else
-                partition(old.cols > 0 ? old.cols : std::clamp((size.w + 3) / 6, 80, 640), s.seed, st.t);
+                partition(old.cols > 0 ? old.cols : automaticColumns(size, s), s.seed, st.t);
         } else if (detail) {
             glUseProgram(refine.id);
             bindGrid(0, a);

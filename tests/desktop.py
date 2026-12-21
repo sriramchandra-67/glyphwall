@@ -56,6 +56,27 @@ with tempfile.TemporaryDirectory() as tmp:
         cmd("set",old)
         time.sleep(.25)
         assert first()["frames"]==initial["frames"]
+        assert status()["explicit_overrides"]
+        # Applying changed settings to the current file must bypass the same-file no-op.
+        cmd("set",old,"--transition","wipe","--duration-ms","5000","--fps","51","--cols","200")
+        wait(lambda:first()["id"]!=initial["id"])
+        changed=first()["settings"]
+        assert (changed["transition"],changed["duration-ms"],changed["fps"],changed["cols"])==("wipe",5000,51,200)
+        wait(lambda:first()["phase"]=="steady" and first()["width"]==200,timeout=8)
+        cmd("set",old,"--spaces","--transition","none")
+        wait(lambda:first()["settings"]["spaces"])
+        assert first()["width"]==191
+        cmd("set",old,"--no-spaces","--cols","auto","--transition","none")
+        wait(lambda:not first()["settings"]["spaces"])
+        auto=first()
+        assert "cols" not in auto["settings"]
+        assert auto["width"]==max(80,min(200,(auto["size"][0]+3)//6))
+        cmd("adjust","--max-cols","142","--mono","--output",auto["output"])
+        wait(lambda:first()["width"]==142)
+        assert first()["source"]==str(old) and first()["settings"]["mono"]
+        assert first()["id"]==auto["id"]
+        cmd("adjust","--max-cols","300","--output","absent",good=False)
+        assert first()["width"]==142
         for args in [(bad,), (folder/"missing.jpg",), (new,"--cols","-2"),(new,"--output","absent")]:
             cmd("set",*args,good=False)
             assert first()["source"]==str(old)
@@ -66,12 +87,53 @@ with tempfile.TemporaryDirectory() as tmp:
         assert first()["source"]==str(new)
         cmd("prev")
         assert first()["source"]==str(old)
+        group=home/"five wallpapers"
+        group.mkdir()
+        files=[group/f"{i} 夜.png" for i in range(5)]
+        for i,item in enumerate(files):
+            shutil.copyfile([old,new][i%2],item)
+        cmd("playlist",group,"--transition","none")
+        assert status()["interval_minutes"]==2 and status()["playlist_count"]==5
+        cmd("set",files[2],"--interval-minutes","3","--transition","none","--cols","151")
+        assert first()["source"]==str(files[2]) and status()["interval_minutes"]==3
+        played=[first()["source"]]
+        for step in range(14):
+            cmd("next")
+            current=first()
+            assert current["source"]!=played[-1] and current["settings"]["cols"]==151
+            played.append(current["source"])
+            if step==2:
+                cmd("prev")
+                assert first()["source"]==played[-2]
+                cmd("next")
+                assert first()["source"]==played[-1]
+        for i in range(0,15,5):
+            assert set(played[i:i+5])==set(map(str,files)),played
+        cmd("pause")
+        cmd("prev","--transition","fall","--duration-ms","5000")
+        wait(lambda:first()["source"]==played[-2] and first()["phase"]=="steady")
+        assert status()["paused"]
+        cmd("next")
+        assert first()["source"]==played[-1] and status()["paused"]
+        cmd("resume")
+        cmd("rotation","--interval-minutes","0")
+        assert status()["interval_minutes"]==0 and first()["source"]==played[-1]
+        cmd("rotation","--interval-minutes","7")
+        assert status()["interval_minutes"]==7
+        print("PASS three shuffled rounds, previous/next history, 2 min default, interval change and off",flush=True)
         cmd("set",video,"--transition","wipe","--duration-ms","400")
+        assert status()["interval_minutes"]==0
         wait(lambda:first()["phase"]=="steady")
         cmd("pause")
         paused=first()
         time.sleep(.25)
         assert first()["frames"]==paused["frames"] and status()["paused"]
+        cmd("adjust","--max-cols","120")
+        assert first()["width"]==191  # explicit columns take precedence over the Auto cap
+        cmd("adjust","--cols","auto","--max-cols","120","--duration-ms","5000")
+        wait(lambda:first()["width"]==120)
+        assert first()["pts"]==paused["pts"] and status()["paused"]
+        assert first()["source"]==str(video) and first()["id"]==paused["id"]
         cmd("resume")
         wait(lambda:first()["pts"]!=paused["pts"])
         print("resume",first(),flush=True)

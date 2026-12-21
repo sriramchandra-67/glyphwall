@@ -20,6 +20,32 @@ ctest --preset release
 
 The presets require CMake 3.21 or newer. A conventional build also works with `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release` and `cmake --build build -j6`. Rebuild after a major FFmpeg or other library upgrade. Build-tree binaries resolve assets from the source tree. Set `GLYPHFALL_ROOT` to the project directory to override this path.
 
+## Optional Linux picker
+
+The default build does not search for Qt. To build the picker, add Qt 6.5 or newer with Quick, Quick Controls 2, Quick Dialogs, Concurrent, SVG and, for the tests, Qt Test. On Arch these come from `qt6-base`, `qt6-declarative` and `qt6-svg`. Include `qt6-wayland` for the native Wayland session. The preview needs surfaceless EGL and desktop OpenGL 4.3, even when the window uses X11.
+
+From the checkout, build both executables in a separate directory. The last two commands demonstrate launching from another directory.
+
+```sh
+cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLYPHFALL_BUILD_GUI=ON
+cmake --build build-gui -j6
+ctest --test-dir build-gui --output-on-failure
+project="$PWD"
+(cd /tmp && "$project/build-gui/glyphfall-gui" "$project/examples/media")
+```
+
+The optional argument can be a file or a folder. The picker embeds QML and icons. It looks for the matching `glyphfall` beside itself, and both binaries use the compiled source path for `shaders/` and `fonts/`. If you move the source, rebuild or export `GLYPHFALL_ROOT` as the new checkout path. The resizable window uses app ID `glyphfall-gui`. A tiling compositor can match this ID to float the window. Glyphfall leaves compositor settings alone.
+
+1. **Open File** (Ctrl+O) or **Browse Folder** (Ctrl+Shift+O) selects a candidate. Thumbnails show the original media. **Settings** (Ctrl+,) opens the drawer. Escape closes it. With an active wallpaper, rendering edits apply live to the selected output or all outputs. A short delay groups rapid edits. Only the controls you change are sent to the active wallpaper, so changing the FPS cap does not reset its color, detail, or transition. Valid numbers apply as you type. Editing never selects the file you are browsing.
+2. **Apply wallpaper** works immediately after choosing a readable file. **Preview** is optional. It renders locally, holds a still or plays three seconds of video after the transition, then freezes. Cancel stops the preview. Replay runs a completed preview again. An old preview is labeled stale when the selection changes.
+3. **Browse Folder** and apply any thumbnail to start from that wallpaper. With at least two supported files, the daemon shuffles the folder **every 2 minutes** by default. Each file plays once per round, and a new round starts with a different file. Change **Shuffle** in the playback row to another whole number of minutes. Set it to **0 (Off)** to keep manual navigation. **Open File** starts with automatic changes off.
+4. **Next** advances the active playlist. **Previous** retraces its playback history. After going back, Next goes forward through that history. With no active playlist, the arrows move the candidate selection in the open folder. An **Active** badge identifies the current wallpaper. **Start playlist from folder** starts at the first filename after confirmation.
+5. **Pause** freezes the rotation countdown and video. Manual switches still show the chosen file while paused. Resume continues the countdown. A manual switch starts a fresh interval. Closing the picker leaves the daemon and rotation running. Only Apply starts a missing daemon. Use the matching build of both executables for rotation.
+
+**Save defaults** atomically updates the common config, omitting `cols` for Auto. File and output choices stay local to the window. The picker reports malformed, incompatible or read-only configs without replacing them. Live edits change the active wallpaper and preserve its media clock and pause state. Changing animation settings demonstrates the updated transition when playing. Save defaults persists the settings for future starts. The running daemon retains its startup defaults for later CLI commands that omit options.
+
+The preview renders one named output at native pixel size and scales the result into the window. Other outputs adapt independently. The outgoing picture is an approximation from the daemon's last reported source and media time. If unavailable, the preview labels a neutral background. Preview supports at most 8192 pixels on either side and 16,777,216 pixels total, caps presentation at 60 fps or the chosen lower cap, and queues at most one frame. The desktop keeps the requested FPS cap. Source thumbnails use one decoder and a cache of up to 96 stills.
+
 ## First run
 
 After building, run these commands from the project root inside your graphical session. Keep the `shaders/` and `fonts/` directories in place.
@@ -44,10 +70,14 @@ Start the daemon with `--backend wayland` or `--backend x11` to select explicitl
 
 ```sh
 g=./build/glyphfall
-"$g" set "$HOME/Pictures/dusk.jpg" --duration-ms 2800 --start-cols 80 --cols 320
+"$g" set "$HOME/Pictures/dusk.jpg" --duration-ms 5000 --start-cols 80 --cols 200
+"$g" adjust --cols auto --max-cols 180
 "$g" set "$HOME/Videos/ocean.mp4" --fit contain --mono --fps 30
 "$g" set "$HOME/Pictures/mist.webp" --output eDP-1 --transition none
 "$g" playlist "$HOME/Wallpapers"
+"$g" set "$HOME/Wallpapers/dusk.jpg" --interval-minutes 2
+"$g" rotation --interval-minutes 5
+"$g" rotation --interval-minutes 0
 "$g" next
 "$g" prev
 "$g" pause
@@ -56,19 +86,20 @@ g=./build/glyphfall
 ```
 
 - Use `status --json` to find actual output names. Omit `--output` for all outputs. Each all-output switch shares one source clock and seed. A returned monitor picks up the last all-output source at steady detail.
-- Repeat the same path and settings for a no-op, or add `--replay`. A failed preparation leaves the current picture visible. A subsequent command can supersede one awaiting its first frame.
-- A playlist starts with the first supported file in sorted filename order. It scans one directory level. The directory and current entry persist in `$XDG_STATE_HOME/glyphfall/playlist.json`, defaulting to `~/.local/state/glyphfall/playlist.json`. Use next or prev to step through the list, including after restarting.
+- Use `glyphfall adjust` to change settings on the current wallpaper without selecting a new file. Omitted settings are retained. Repeat the same path and settings with `set` for a no-op, or add `--replay`. A failed preparation leaves the current picture visible. A subsequent command can supersede one awaiting its first frame.
+- A playlist scans one directory level. `playlist DIRECTORY` starts with the first supported filename and defaults to a two-minute shuffle. `set FILE --interval-minutes N` starts a folder playlist at FILE. A plain CLI `set FILE` stops automatic changes. Use `rotation --interval-minutes N` to change the active timer. Zero disables it. The directory and current entry persist in `$XDG_STATE_HOME/glyphfall/playlist.json`, defaulting to `~/.local/state/glyphfall/playlist.json`. The shuffle history and timer last for the daemon session. After restarting, use next or prev to revisit the saved folder, or start a new playlist.
 - Inputs are local PNG, JPEG and static WebP or supported video streams in MP4, MKV and WebM. FFmpeg decodes in software with a bounded four-frame queue. The decoder handles orthogonal orientation, pixel aspect, YUV matrix and range. It rejects non-orthogonal display matrices and frames above 33,554,432 pixels. Playback loops the source as supplied. A cut between the last and first source pictures will remain visible.
 - Copy [examples/config.json](examples/config.json) to `$XDG_CONFIG_HOME/glyphfall/config.json` or `~/.config/glyphfall/config.json` if desired. Precedence is client flags, daemon flags, saved JSON, defaults. Restart the daemon after editing. Capture uses its own explicit flags and built-in defaults.
 
 | Setting | Behavior |
 |---|---|
-| `--transition fall` | Old glyphs and their colors travel down in uneven groups. The new image holds at coarse detail from 1.25 to 1.55 seconds, refines until 2.70 seconds and settles at 2.80 seconds. |
+| `--transition fall` | Old glyphs and their colors travel down in uneven groups. At the default duration, the new image holds at coarse detail from about 2.23 to 2.77 seconds, refines until 4.82 seconds and settles at 5 seconds. |
 | `--transition wipe` | Staggered rows move across the screen. Set `--direction left-to-right` or `right-to-left`. |
-| `--duration-ms` | 0–60000. Zero or `--transition none` jumps to final detail. Other durations scale the storyboard. |
-| `--start-cols`, `--cols` | 8–1024 columns across the full picture. Start defaults to 80 and is capped at the target. Final defaults to rounded pixel width divided by six, clamped to 80–640. At 1920×1080 the five levels are 80, 120, 160, 240 and 320. |
+| `--duration-ms` | 0–60000, default 5000. Zero or `--transition none` jumps to final detail. Other durations scale the storyboard. |
+| `--start-cols`, `--cols` | 8–1024 columns across the full picture. Start defaults to 80 and is capped at the target. Use `--cols auto` to clear a fixed default for each output. Fixed columns override the Auto cap. |
+| `--max-cols` | Auto ceiling, 8–1024, default 200. Each output uses its pixel width divided by six, rounded and raised to at least 80, then limited by this ceiling. With defaults, 1920×1080 uses 200 columns and 960×600 uses 160. |
 | `--fit cover`, `--fit contain` | Center crop or letterbox, preserving the same composition at every level. |
-| `--mono`, `--color`, `--spaces` | Use neutral ink, use source colors, or inspect the empty background. |
+| `--mono`, `--color`, `--spaces`, `--no-spaces` | Use neutral ink or source colors. Spaces renders blank glyphs. Use `--no-spaces` to restore visible glyphs. |
 | `--fps`, `--seed` | Default cap 60, range 1–240. Steady playback follows source cadence up to the cap. Default seed 42, range 0–2147483647. |
 
 ## Offscreen demo and checks
@@ -77,13 +108,13 @@ g=./build/glyphfall
 ./demo
 ./build/glyphfall capture --from demo-out/fixtures/landscape.png \
   --to demo-out/fixtures/scarlet.png --dir build/inspection --size 1920x1080 --seed 42 \
-  --times 0,0.20,0.55,0.85,1.25,1.45,1.90,2.25,2.70,2.80,3.50
+  --times 0,0.36,0.98,1.52,2.24,2.59,3.39,4.02,4.83,5.00,5.70
 media/tests/run.sh demo-out/fixtures
 python tests/integration/check.py build/glyphfall demo-out/fixtures build/qa
 python bench/run.py build/glyphfall demo-out/fixtures build/bench
 ```
 
-The demo builds if needed, creates original fixtures and writes both directions as raw PNG sequences, a 60 fps movie, a full-frame sheet and 1:1 crops to `demo-out/` (about 460 MiB). Use a fresh destination, e.g. `./demo /tmp/my-glyphfall-demo`, to keep previous captures. Without `--times`, capture uses inclusive virtual time from zero through `--seconds` at the selected frame rate. Use `--old-time` to choose the outgoing video frame. Set `GLYPHFALL_REFINE_BLEND=1` for the alternate refinement comparison.
+The demo builds if needed, creates original fixtures and writes both directions as raw PNG sequences, a 60 fps movie, a full-frame sheet and 1:1 crops to `demo-out/`. Use a fresh destination, e.g. `./demo /tmp/my-glyphfall-demo`, to keep previous captures. Without `--times`, capture uses inclusive virtual time from zero through `--seconds` (default 5.7) at the selected frame rate. Use `--old-time` to choose the outgoing video frame. Set `GLYPHFALL_REFINE_BLEND=1` for the alternate refinement comparison.
 
 For isolated desktop testing with KWin, D-Bus and Xwayland available, run `tests/isolated.sh wayland build/glyphfall demo-out/fixtures` and the equivalent with `x11`. See [platform notes](platform/README.md) for direct smoke tests. For timing, start the daemon with `GLYPHFALL_TRACE=/tmp/glyphfall.csv` and after stopping it run `python bench/native.py /tmp/glyphfall.csv`.
 

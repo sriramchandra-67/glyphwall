@@ -9,6 +9,8 @@ struct Peer {
     void reply(Json data) const;
 };
 using Client = std::shared_ptr<Peer>;
+Client openControl(bool nonblocking);
+Json readReply(int fd);
 class Socket {
     Path path;
     int lock = -1;

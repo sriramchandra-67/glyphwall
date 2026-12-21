@@ -1,7 +1,8 @@
 {
   "transition": "fall",
-  "duration-ms": 2800,
+  "duration-ms": 5000,
   "start-cols": 80,
+  "max-cols": 200,
   "direction": "left-to-right",
   "fit": "cover",
   "mono": false,
