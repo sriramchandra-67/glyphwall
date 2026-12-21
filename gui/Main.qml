@@ -36,17 +36,13 @@ ApplicationWindow {
         nameFilters: ["Images and videos (*.png *.jpg *.jpeg *.webp *.mp4 *.mkv *.webm)", "All files (*)"]
         onAccepted: library.openFile(selectedFile)
     }
-    Files.FolderDialog {
-        id: browse
-        title: "Browse a folder"
-        onAccepted: library.openFolder(selectedFolder)
-    }
-    Shortcut { sequences: [StandardKey.Open]; onActivated: openFile.open() }
-    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: browse.open() }
-    Shortcut { sequence: "Ctrl+,"; onActivated: settings.toggleDrawer() }
+    FolderPicker { id: browse }
+    Shortcut { enabled: !browse.visible; sequences: [StandardKey.Open]; onActivated: openFile.open() }
+    Shortcut { enabled: !browse.visible; sequence: "Ctrl+Shift+O"; onActivated: browse.open() }
+    Shortcut { enabled: !browse.visible; sequence: "Ctrl+,"; onActivated: settings.toggleDrawer() }
     Shortcut {
         sequence: "Escape"
-        enabled: drawer.visible && !confirmPlaylist.opened
+        enabled: drawer.visible && !confirmPlaylist.opened && !browse.visible
         onActivated: settings.toggleDrawer()
     }
 

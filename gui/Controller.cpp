@@ -529,6 +529,17 @@ void Controller::refresh() {
         d->poll = nullptr;
         if (!d->update(r) && !r.absent && !d->busy)
             d->message(r.error, true);
+        QString folder, file;
+        if (d->count > 0 && r.data["playlist"].is_string()) {
+            folder = str(r.data["playlist"].get<std::string>());
+            const auto output = r.data["playlist_output"].is_string()
+                                    ? str(r.data["playlist_output"].get<std::string>())
+                                    : QString{};
+            const auto state = d->live.value(output.isEmpty() ? d->name() : output);
+            if (state.is_object())
+                file = str(state.value("source", std::string{}));
+        }
+        emit statusReceived(folder, file);
     });
 }
 void Controller::choose(QString file) {

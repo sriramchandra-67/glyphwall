@@ -6,7 +6,7 @@ add_library(gf_preview STATIC Preview.cpp Preview.hpp
 target_include_directories(gf_preview PUBLIC . ../include ..)
 target_link_libraries(gf_preview PUBLIC Qt6::Gui PkgConfig::DEPS Threads::Threads)
 target_compile_definitions(gf_preview PUBLIC GF_ROOT="${PROJECT_SOURCE_DIR}")
-add_library(gf_picker STATIC Controller.hpp Controller.cpp Bridge.cpp Library.hpp Library.cpp
+add_library(gf_picker STATIC Controller.hpp Controller.cpp Bridge.cpp Library.hpp Library.cpp FolderState.cpp
     ../control/options.cpp ../control/socket.cpp)
 target_link_libraries(gf_picker PUBLIC gf_preview Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Svg)
 add_executable(glyphfall-gui main.cpp)

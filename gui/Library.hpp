@@ -13,10 +13,12 @@ class Library final : public QAbstractListModel {
     Q_PROPERTY(QString notice READ notice NOTIFY changed)
     Q_PROPERTY(bool scanning READ scanning NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
+    Q_PROPERTY(int directoryCount READ directoryCount NOTIFY changed)
     Q_PROPERTY(int current READ current NOTIFY changed)
 
   public:
-    explicit Library(QObject* parent = nullptr);
+    enum class Mode { Sources, Browser };
+    explicit Library(QObject* parent = nullptr, Mode mode = Mode::Sources);
     ~Library() override;
     void install(QQmlEngine* engine);
     int rowCount(const QModelIndex& parent = {}) const override;
@@ -27,9 +29,14 @@ class Library final : public QAbstractListModel {
     bool scanning() const;
     int count() const { return rowCount(); }
     int current() const;
+    int directoryCount() const;
 
     Q_INVOKABLE void openFile(QUrl file);
-    Q_INVOKABLE void openFolder(QUrl directory);
+    Q_INVOKABLE void openFolder(QUrl directory, QString preferredFile = {});
+    Q_INVOKABLE void browse(QString path);
+    Q_INVOKABLE void filter(QString text);
+    Q_INVOKABLE void dismiss();
+    Q_INVOKABLE void useFolder();
     Q_INVOKABLE void select(int row);
     void follow(const QString& file);
     Q_INVOKABLE void step(int direction);
@@ -39,9 +46,12 @@ class Library final : public QAbstractListModel {
     void changed();
     void cleared();
     void selected(QString absolutePath);
+    void folderSelection(QString directory, QString selected);
+    void folderChosen(QUrl directory, QString preferredFile);
 
   private:
     void reset();
+    void applyFilter();
     void startScan();
     void nextThumbnail();
     struct Impl;

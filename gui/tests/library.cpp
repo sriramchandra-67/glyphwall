@@ -1,4 +1,5 @@
 #include "Library.hpp"
+#include "FolderState.hpp"
 #include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -41,6 +42,90 @@ class LibraryTest : public QObject {
         QCOMPARE(library.current(), 0);
         QCOMPARE(library.rowCount(), 1);
         QCOMPARE(selected.constLast().at(0).toString(), path);
+    }
+
+    void searchAndConfirm() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto folder = dir.filePath("Summer # 夏");
+        QVERIFY(QDir().mkdir(folder));
+        QImage image(16, 16, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(dir.filePath("Ocean.png")));
+        QVERIFY(image.save(folder + "/Cloud.png"));
+        QVERIFY(image.save(folder + "/Sunrise.png"));
+        QVERIFY(QFile(dir.filePath("unrelated.txt")).open(QFile::WriteOnly));
+
+        Library browser(nullptr, Library::Mode::Browser), sources;
+        connect(&browser, &Library::folderChosen, &sources, &Library::openFolder);
+        QSignalSpy selected(&sources, &Library::selected);
+        browser.browse(dir.path());
+        QTRY_COMPARE(browser.count(), 2);
+        const auto roles = browser.roleNames();
+        QCOMPARE(browser.directoryCount(), 1);
+        QVERIFY(browser.index(0).data(roles.key("isFolder")).toBool());
+        browser.filter("oCE");
+        QCOMPARE(browser.count(), 1);
+        QCOMPARE(browser.directoryCount(), 0);
+        browser.viewport(0, 0);
+        QTRY_VERIFY(!browser.index(0).data(roles.key("thumbnail")).toString().isEmpty());
+        browser.filter("");
+        QVERIFY(!browser.index(1).data(roles.key("thumbnail")).toString().isEmpty());
+        browser.filter("夏");
+        QCOMPARE(browser.count(), 1);
+        browser.select(0);
+        QTRY_COMPARE(browser.count(), 2);
+        QCOMPARE(browser.folder(), folder);
+        browser.filter("sun");
+        browser.select(0);
+        QCOMPARE(sources.count(), 0);
+        QCOMPARE(selected.count(), 0);
+        browser.useFolder();
+        browser.dismiss();
+        QTRY_COMPARE(selected.count(), 1);
+        QCOMPARE(sources.count(), 2);
+        QCOMPARE(sources.current(), 1);
+        QCOMPARE(selected.first().at(0).toString(), folder + "/Sunrise.png");
+
+        browser.browse(folder);
+        browser.browse("..");
+        QTRY_COMPARE(browser.count(), 2);
+        QCOMPARE(browser.folder(), dir.path());
+        browser.dismiss();
+        QCOMPARE(selected.count(), 1);
+        QCOMPARE(sources.folder(), folder);
+        browser.browse(dir.filePath("missing"));
+        QTRY_VERIFY(!browser.scanning());
+        QVERIFY(!browser.notice().isEmpty());
+        browser.useFolder();
+        QCOMPARE(sources.folder(), folder);
+    }
+
+    void restoreSelection() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto first = dir.filePath("a.png");
+        const auto second = dir.filePath("z # 雪.jpg");
+        const auto state = dir.filePath("state/picker.json");
+        QVERIFY(QFile(first).open(QFile::WriteOnly));
+        QVERIFY(QFile(second).open(QFile::WriteOnly));
+        FolderState choice{dir.path(), second};
+        QVERIFY(choice.save(state));
+        const auto saved = FolderState::load(state);
+        QCOMPARE(saved.directory, dir.path());
+        QCOMPARE(saved.selected, second);
+        Library library;
+        QSignalSpy selected(&library, &Library::selected);
+        library.openFolder(QUrl::fromLocalFile(saved.directory), saved.selected);
+        QTRY_COMPARE(selected.count(), 1);
+        QCOMPARE(selected.first().at(0).toString(), second);
+        QCOMPARE(library.current(), 1);
+        QVERIFY(QFile::remove(second));
+        library.openFolder(QUrl::fromLocalFile(saved.directory), saved.selected);
+        QTRY_COMPARE(selected.count(), 2);
+        QCOMPARE(selected.last().at(0).toString(), first);
+        QVERIFY(QFile(state).open(QFile::WriteOnly | QFile::Truncate));
+        QVERIFY(FolderState::load(state).directory.isEmpty());
     }
 
     void switchFolders() {

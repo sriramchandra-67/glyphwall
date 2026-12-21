@@ -1,5 +1,6 @@
 #include "Controller.hpp"
 #include "Library.hpp"
+#include "FolderState.hpp"
 #include <QGuiApplication>
 #include <QFileInfo>
 #include <QQmlApplicationEngine>
@@ -14,6 +15,7 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle("Basic");
     Controller picker;
     Library library;
+    FolderState::attach(library, picker, app.arguments().size() == 1);
     QQmlApplicationEngine engine;
     picker.install(&engine);
     QObject::connect(&picker, &Controller::followPlayback, &library, &Library::follow);

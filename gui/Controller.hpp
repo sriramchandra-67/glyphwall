@@ -71,6 +71,7 @@ class Controller final : public QObject {
     Q_INVOKABLE void playlist(QString path);
     Q_INVOKABLE void refresh();
   signals:
+    void statusReceived(QString playlist, QString file);
     void followPlayback(QString file);
     void changed();
 

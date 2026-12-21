@@ -1,6 +1,8 @@
 #include "Library.hpp"
 #include <glyphfall/media.hpp>
 #include <QCache>
+#include <QDir>
+#include <QQmlContext>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QPainter>
@@ -11,7 +13,7 @@
 #include <atomic>
 
 namespace {
-enum Role { Filename = Qt::UserRole + 1, Video, Thumbnail, Unreadable, FilePath };
+enum Role { Filename = Qt::UserRole + 1, Video, Thumbnail, Unreadable, FilePath, IsFolder };
 using Cache = QCache<QString, QImage>;
 
 // Images load synchronously from memory on the model thread. No second QML disk
@@ -31,7 +33,7 @@ class Provider final : public QQuickImageProvider {
 };
 
 struct Scan {
-    QStringList files;
+    QStringList folders, files;
     QString error;
 };
 using Cancel = std::shared_ptr<std::atomic_bool>;
@@ -40,7 +42,7 @@ bool isVideo(const QString& extension) {
     return extension == ".mp4" || extension == ".webm" || extension == ".mkv";
 }
 
-Scan scanFolder(QString folder, Cancel cancel) {
+Scan scanFolder(QString folder, Cancel cancel, bool browse) {
     Scan result;
     try {
         // Match Playlist::open's case-insensitive filter and native path order.
@@ -50,18 +52,22 @@ Scan scanFolder(QString folder, Cancel cancel) {
                 return {};
             auto ext = QString::fromStdString(entry.path().extension().string()).toLower();
             std::error_code ec;
+            if (browse && entry.is_directory(ec)) {
+                if (!entry.path().filename().string().starts_with('.'))
+                    result.folders.append(QString::fromStdString(entry.path().string()));
+                continue;
+            }
             if ((isVideo(ext) || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") &&
                 entry.is_regular_file(ec))
                 sorted.push_back(entry.path());
         }
+        result.folders.sort(Qt::CaseInsensitive);
         std::sort(sorted.begin(), sorted.end());
         for (auto& file : sorted) {
             if (*cancel)
                 return {};
             result.files.append(QString::fromStdString(file.string()));
         }
-        if (result.files.isEmpty())
-            result.error = "No supported images or videos in this folder.";
     } catch (const std::exception&) {
         result.error = "Cannot read this folder. Check its location and permissions.";
     }
@@ -89,8 +95,13 @@ QImage makeThumbnail(QString path) {
 } // namespace
 
 struct Library::Impl {
+    bool browser = false;
+    Scan listingData;
+    QString query;
+    QList<int> originalRows;
+    int directories = 0;
     QStringList files;
-    QString folder, notice;
+    QString folder, notice, preferredFile;
     int current = -1, first = 0, last = -1;
     quint64 generation = 0;
     bool scanning = false, decoding = false;
@@ -100,10 +111,16 @@ struct Library::Impl {
     int imageRow = -1;
     quint64 imageGeneration = 0;
     std::shared_ptr<Cache> cache = std::make_shared<Cache>(96);
-    QString key(int row) const { return QString::number(generation) + "/" + QString::number(row); }
+    QString key(int row) const {
+        // A filename keeps its cache entry as the search narrows or expands.
+        if (browser)
+            return QString::number(originalRows.at(row));
+        return QString::number(generation) + "/" + QString::number(row);
+    }
 };
 
-Library::Library(QObject* parent) : QAbstractListModel(parent), p(std::make_unique<Impl>()) {
+Library::Library(QObject* parent, Mode mode) : QAbstractListModel(parent), p(std::make_unique<Impl>()) {
+    p->browser = mode == Mode::Browser;
     connect(&p->listing, &QFutureWatcher<Scan>::finished, this, [this] {
         bool cancelled = *p->scan;
         p->scan.reset();
@@ -115,13 +132,23 @@ Library::Library(QObject* parent) : QAbstractListModel(parent), p(std::make_uniq
         const auto result = p->listing.result();
         p->scanning = false;
         p->notice = result.error;
+        if (p->browser) {
+            p->listingData = result;
+            applyFilter();
+            return;
+        }
         beginResetModel();
         p->files = result.files;
         endResetModel();
-        if (rowCount())
-            select(0);
-        else
+        if (rowCount()) {
+            select(std::max<qsizetype>(0, p->files.indexOf(p->preferredFile)));
+        } else {
+            if (p->notice.isEmpty()) {
+                p->notice = "No supported images or videos in this folder.";
+                emit folderSelection(p->folder, {});
+            }
             emit changed();
+        }
     });
     connect(&p->image, &QFutureWatcher<QImage>::finished, this, [this] {
         if (p->imageGeneration == p->generation) {
@@ -142,6 +169,10 @@ Library::~Library() {
 
 void Library::install(QQmlEngine* engine) {
     engine->addImageProvider("thumbnail", new Provider(p->cache));
+    auto* browser = new Library(engine, Mode::Browser);
+    engine->addImageProvider("browse", new Provider(browser->p->cache));
+    engine->rootContext()->setContextProperty("folderBrowser", browser);
+    connect(browser, &Library::folderChosen, this, &Library::openFolder);
 }
 
 int Library::rowCount(const QModelIndex& parent) const {
@@ -149,11 +180,8 @@ int Library::rowCount(const QModelIndex& parent) const {
 }
 
 QHash<int, QByteArray> Library::roleNames() const {
-    return {{FilePath, "filePath"},
-            {Filename, "filename"},
-            {Video, "video"},
-            {Thumbnail, "thumbnail"},
-            {Unreadable, "unreadable"}};
+    return {{FilePath, "filePath"}, {IsFolder, "isFolder"},   {Filename, "filename"},
+            {Video, "video"},       {Thumbnail, "thumbnail"}, {Unreadable, "unreadable"}};
 }
 
 QVariant Library::data(const QModelIndex& index, int role) const {
@@ -161,19 +189,23 @@ QVariant Library::data(const QModelIndex& index, int role) const {
     if (row < 0 || row >= rowCount())
         return {};
     switch (role) {
+    case IsFolder:
+        return row < p->directories;
     case FilePath:
         return p->files[row];
     case Filename:
         return QFileInfo(p->files[row]).fileName();
     case Video:
-        return isVideo("." + QFileInfo(p->files[row]).suffix().toLower());
+        return row >= p->directories && isVideo("." + QFileInfo(p->files[row]).suffix().toLower());
     case Thumbnail:
     case Unreadable: {
         auto key = p->key(row);
         auto* image = p->cache->object(key);
         if (role == Unreadable)
             return image && image->isNull();
-        return image && !image->isNull() ? "image://thumbnail/" + key : QString{};
+        if (!image || image->isNull())
+            return QString{};
+        return (p->browser ? "image://browse/" : "image://thumbnail/") + key;
     }
     default:
         return {};
@@ -189,6 +221,9 @@ QString Library::notice() const {
 bool Library::scanning() const {
     return p->scanning;
 }
+int Library::directoryCount() const {
+    return p->directories;
+}
 int Library::current() const {
     return p->current;
 }
@@ -200,6 +235,11 @@ void Library::reset() {
     p->scanning = false;
     p->current = -1;
     p->folder.clear();
+    p->preferredFile.clear();
+    p->listingData = {};
+    p->originalRows.clear();
+    p->directories = 0;
+    p->query.clear();
     p->files.clear();
     p->notice.clear();
     p->cache->clear();
@@ -221,11 +261,12 @@ void Library::openFile(QUrl file) {
     }
 }
 
-void Library::openFolder(QUrl directory) {
+void Library::openFolder(QUrl directory, QString preferredFile) {
     beginResetModel();
     reset();
     if (directory.isLocalFile() && !directory.toLocalFile().isEmpty()) {
         p->folder = QFileInfo(directory.toLocalFile()).absoluteFilePath();
+        p->preferredFile = std::move(preferredFile);
         p->scanning = true;
     } else
         p->notice = "Choose a local folder.";
@@ -239,7 +280,62 @@ void Library::openFolder(QUrl directory) {
 
 void Library::startScan() {
     p->scan = std::make_shared<std::atomic_bool>(false);
-    p->listing.setFuture(QtConcurrent::run(scanFolder, p->folder, p->scan));
+    p->listing.setFuture(QtConcurrent::run(scanFolder, p->folder, p->scan, p->browser));
+}
+
+void Library::browse(QString path) {
+    if (path.isEmpty() || path == "~")
+        path = QDir::homePath();
+    else if (path.startsWith("~/"))
+        path.replace(0, 1, QDir::homePath());
+    else if (QDir::isRelativePath(path))
+        path = QDir(p->folder).absoluteFilePath(path);
+    openFolder(QUrl::fromLocalFile(QDir::cleanPath(path)));
+}
+
+void Library::filter(QString text) {
+    if (!p->browser || text == p->query)
+        return;
+    p->query = text;
+    if (!p->scanning)
+        applyFilter();
+}
+
+void Library::applyFilter() {
+    beginResetModel();
+    ++p->generation;
+    p->current = -1;
+    p->files.clear();
+    p->originalRows.clear();
+    int row = 0;
+    auto append = [this, &row](const QStringList& paths) {
+        for (const auto& path : paths) {
+            if (p->query.isEmpty() ||
+                QFileInfo(path).fileName().contains(p->query, Qt::CaseInsensitive)) {
+                p->originalRows.append(row);
+                p->files.append(path);
+            }
+            ++row;
+        }
+    };
+    append(p->listingData.folders);
+    p->directories = rowCount();
+    append(p->listingData.files);
+    endResetModel();
+    emit changed();
+    nextThumbnail();
+}
+
+void Library::dismiss() {
+    beginResetModel();
+    reset();
+    endResetModel();
+    emit changed();
+}
+
+void Library::useFolder() {
+    if (p->browser && !p->scanning && !p->folder.isEmpty() && p->notice.isEmpty())
+        emit folderChosen(QUrl::fromLocalFile(p->folder), p->files.value(p->current));
 }
 
 void Library::follow(const QString& file) {
@@ -255,8 +351,16 @@ void Library::step(int direction) {
 void Library::select(int row) {
     if (row < 0 || row >= rowCount())
         return;
+    if (row < p->directories) {
+        browse(p->files.at(row));
+        return;
+    }
     p->current = row;
-    emit selected(p->files.at(row));
+    if (!p->browser) {
+        if (!p->folder.isEmpty())
+            emit folderSelection(p->folder, p->files.at(row));
+        emit selected(p->files.at(row));
+    }
     emit changed();
     nextThumbnail();
 }
@@ -272,7 +376,7 @@ void Library::nextThumbnail() {
     // so rapid flicking never builds a backlog of invisible work.
     if (p->decoding)
         return;
-    for (int row = p->first; row <= p->last && row < rowCount(); ++row) {
+    for (int row = std::max(p->directories, p->first); row <= p->last && row < rowCount(); ++row) {
         QString key = p->key(row);
         if (p->cache->object(key))
             continue;

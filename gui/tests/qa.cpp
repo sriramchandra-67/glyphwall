@@ -1,5 +1,6 @@
 #include "Controller.hpp"
 #include "Library.hpp"
+#include "FolderState.hpp"
 #include <glyphfall/control.hpp>
 #include <QGuiApplication>
 #include <QScreen>
@@ -22,6 +23,7 @@ struct Recorder {
     gf::Socket socket;
     QSocketNotifier ready{socket.fd, QSocketNotifier::Read};
     gf::Json outputs, failure;
+    std::string playlist;
     int statuses = 0, playlistCount = 0, minutes = 0;
     bool paused = false, compatible = true, hold = false;
     gf::Client pending;
@@ -39,8 +41,8 @@ struct Recorder {
             socket.acceptOne([&](gf::Client client, gf::Options o) {
                 if (o.command == "status") {
                     ++statuses;
-                    gf::Json state{{"outputs", outputs}, {"paused", paused}, {"last_error", ""},
-                                   {"playlist", ""},     {"pending", ""},    {"backend", "wayland"}};
+                    gf::Json state{{"outputs", outputs},   {"paused", paused}, {"last_error", ""},
+                                   {"playlist", playlist}, {"pending", ""},    {"backend", "wayland"}};
                     if (compatible)
                         state["explicit_overrides"] = true;
                     state["live_settings"] = compatible;
@@ -96,6 +98,56 @@ class PickerTest : public QObject {
         image.fill(Qt::red);
         QVERIFY(image.save(file));
     }
+    void restoreFolderBeforeActivePlaylist() {
+        const auto state = QString::fromStdString(gf::xdgPath(true).string());
+        const auto history = QFileInfo(state).dir().filePath("picker.json");
+        QTemporaryDir playing;
+        QVERIFY(playing.isValid());
+        const auto active = playing.filePath("active.png");
+        QVERIFY(QFile::copy(file, active));
+        const FolderState other{playing.path(), active};
+        QVERIFY(other.save(state));
+        const auto playlistBefore = readFile(state);
+        Recorder daemon;
+        daemon.playlist = playing.path().toStdString();
+        daemon.playlistCount = 1;
+        daemon.outputs[0]["source"] = active.toStdString();
+        {
+            Controller picker;
+            Library sources;
+            FolderState::attach(sources, picker, false);
+            sources.openFolder(QUrl::fromLocalFile(folder), file);
+            QTRY_COMPARE(sources.current(), 0);
+            QCOMPARE(FolderState::load(history).directory, folder);
+        }
+        {
+            Controller picker;
+            Library sources;
+            FolderState::attach(sources, picker, true);
+            connect(&sources, &Library::selected, &picker, &Controller::choose);
+            QTRY_COMPARE(picker.source(), file);
+            QCOMPARE(picker.activePath(), active);
+            QCOMPARE(sources.folder(), folder);
+            picker.refresh();
+            QTest::qWait(50);
+            QCOMPARE(sources.folder(), folder);
+        }
+        QVERIFY(writeFile(history, "{broken"));
+        {
+            Controller picker;
+            Library sources;
+            FolderState::attach(sources, picker, true);
+            QTRY_COMPARE(sources.current(), 0);
+            QCOMPARE(sources.folder(), playing.path());
+        }
+        QCOMPARE(readFile(state), playlistBefore);
+        QVERIFY(daemon.commands.empty());
+        QVERIFY(!QFile::exists(config));
+        QVERIFY(!QFile::exists(starts));
+        QFile::remove(state);
+        QFile::remove(history);
+    }
+
     void browseAndReplay() {
         Recorder daemon;
         {
@@ -189,8 +241,8 @@ class PickerTest : public QObject {
         Recorder daemon;
         daemon.outputs[0]["output"] = "Panel";
         daemon.outputs[0]["source"] = "/active/one.mp4";
-        daemon.outputs.push_back({{"output", "Desk"}, {"size", {640, 360}},
-                                  {"source", "/active/two.mp4"}, {"pts", 0}});
+        daemon.outputs.push_back(
+            {{"output", "Desk"}, {"size", {640, 360}}, {"source", "/active/two.mp4"}, {"pts", 0}});
         Controller picker;
         QTRY_VERIFY(picker.online());
         picker.choose(file); // a candidate, not a request to replace either active source
