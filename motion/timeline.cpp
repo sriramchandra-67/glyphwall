@@ -3,8 +3,12 @@
 #include <cmath>
 
 namespace gf {
+int automaticColumns(Size size, const Settings& s) {
+    return std::min(s.maxCols, std::max(80, (size.w + 3) / 6));
+}
+
 Stage stage(double elapsed, const Settings& s, Size size) {
-    const int target = s.cols > 0 ? s.cols : std::clamp((size.w + 3) / 6, 80, 640);
+    const int target = s.cols > 0 ? s.cols : automaticColumns(size, s);
     const int start = std::clamp(s.startCols, 1, target);
     const bool direct = s.effect == Effect::None || s.durationMs <= 0;
     double t = direct ? 2.8 : std::clamp(elapsed * 2800.0 / s.durationMs, 0.0, 2.8);

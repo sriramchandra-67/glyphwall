@@ -14,11 +14,11 @@ for way in forward reverse; do
   a=landscape b=scarlet
   if [[ $way = reverse ]]; then a=scarlet b=landscape; fi
   "$bin" capture --from "$out/fixtures/$a.png" --to "$out/fixtures/$b.png" \
-    --dir "$out/$way" --fps 60 --seconds 3.5 --seed 42
+    --dir "$out/$way" --fps 60 --seconds 5.7 --seed 42
 done
 ffmpeg -loglevel error -y -framerate 60 -i "$out/forward/%06d.png" \
   -framerate 60 -i "$out/reverse/%06d.png" \
-  -filter_complex '[0:v]trim=end_frame=210,setpts=PTS-STARTPTS[a];[1:v]trim=end_frame=210,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0,format=yuv420p[out]' \
+  -filter_complex '[0:v]trim=end_frame=342,setpts=PTS-STARTPTS[a];[1:v]trim=end_frame=342,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0,format=yuv420p[out]' \
   -map '[out]' -threads 8 -c:v libx264 -crf 12 -preset fast -movflags +faststart "$out/glyphfall.mp4"
 python "$dir/visual/proof.py" "$out"
 printf 'Demo written to %s\n' "$out"

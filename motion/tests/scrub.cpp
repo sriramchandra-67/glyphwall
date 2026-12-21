@@ -17,14 +17,24 @@ void require(bool ok, const char* why) {
 void timing() {
     Settings s;
     Size size;
+    require(s.durationMs == 5000, "default duration");
+    require(stage(4.99,s,size).phase == "resolved", "early steady state");
+    require(stage(5,s,size).phase == "steady", "default endpoint");
+    // The canonical storyboard is 2.8 s before duration scaling.
+    s.durationMs = 2800;
+    const auto reference = s;
     require(stage(-.1,s,size).t == 0, "negative time");
     require(stage(0,s,size).phase == "fall", "initial effect");
     require(stage(1.25,s,size).phase == "hold", "late coarse stage");
     require(stage(1.55,s,size).a == 80, "coarse hold cut short");
     require(stage(2.7,s,size).phase == "resolved", "late resolve");
     require(stage(2.8,s,size).phase == "steady", "late steady state");
-    require(stage(3.5,s,{1536,960}).a == 256, "auto width");
+    require(stage(3.5,s,{960,600}).a == 160, "auto width");
+    require(stage(3.5,s,size).a == 200, "default cap");
+    s.maxCols = 640;
+    require(stage(3.5,s,{1536,960}).a == 256, "raised cap");
     require(stage(3.5,s,{7680,4320}).a == 640, "auto width limit");
+    s.maxCols = reference.maxCols;
     s.effect = Effect::Wipe;
     s.rtl = true;
     require(stage(.8,s,size).phase == "wipe", "incorrect wipe effect");
@@ -32,7 +42,7 @@ void timing() {
         s.durationMs = ms;
         for (double t : {0.,.20,.55,.85,1.25,1.45,1.55,1.9,2.25,2.7,2.8,3.5}) {
             Stage got = stage(ms/1000.*t/2.8,s,size);
-            Stage ref = stage(t,Settings{},size);
+            Stage ref = stage(t,reference,size);
             require(std::abs(got.t-ref.t) < 1.e-12, "duration rescaling");
             require(got.a == ref.a && got.b == ref.b && std::abs(got.mix-ref.mix) < 1.e-6,
                     "wipe and fall levels differ");
@@ -54,7 +64,7 @@ void levels() {
         s.cols = end;
         std::set<int> seen;
         double previous = 0;
-        for (int i = 0; i <= 3500; ++i) {
+        for (int i = 0; i <= s.durationMs + 100; ++i) {
             Stage st = stage(i*.001,s,{});
             seen.insert(st.a);
             require(st.a <= st.b && st.b <= end && st.mix >= 0 && st.mix <= 1, "invalid pair");

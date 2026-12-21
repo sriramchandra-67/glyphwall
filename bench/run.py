@@ -33,12 +33,12 @@ for name, target, effect in [("fall", "scarlet.png", "fall"),
     subprocess.run([args.binary.resolve(), "capture", "--bench", "--dir", dest,
                     "--from", args.fixtures/"landscape.png", "--to", args.fixtures/target,
                     "--seed", "42", "--transition", effect, "--size", summary["size"],
-                    "--fps", "60", "--seconds", "3.5"], check=True, stdout=subprocess.DEVNULL)
+                    "--fps", "60", "--seconds", "5.7"], check=True, stdout=subprocess.DEVNULL)
     data = json.loads((dest/"metrics.json").read_text())
     with (dest/"frames.csv").open() as f:
         rows = list(csv.DictReader(f))
-    if len(rows) != 211 or data["png"]:
-        raise RuntimeError("Expected 211 benchmark samples without PNG encoding")
+    if len(rows) != 343 or data["png"]:
+        raise RuntimeError("Expected 343 benchmark samples without PNG encoding")
     data["combined"] = stats(rows)
     data["phases"] = {p: stats([r for r in rows if r["phase"] == p])
                       for p in sorted(set(r["phase"] for r in rows))}

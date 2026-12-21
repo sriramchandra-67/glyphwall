@@ -15,6 +15,8 @@ struct Options {
 int integer(const std::string&, int lo, int hi);
 double number(const std::string&, double lo, double hi);
 Settings parseSettings(const Json&, Settings base = {});
+Settings parseConfig(const Json&);
+Json serializeSettings(const Settings&);
 int capture(const Options&, const Path&);
 int daemon(const Options&, const Path&);
 int client(const Options&);

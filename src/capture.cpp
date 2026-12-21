@@ -69,7 +69,7 @@ int capture(const Options& o, const Path& root) {
         if (times.empty() || !std::is_sorted(times.begin(), times.end()))
             throw std::runtime_error("Use sorted comma-separated --times in seconds");
     } else {
-        double end = number(o.get("seconds", "3.5"), 0, 3600);
+        double end = number(o.get("seconds", "5.7"), 0, 3600);
         for (int i = 0; i <= int(end * s.fps + 1e-6); ++i)
             times.push_back(double(i) / s.fps);
     }

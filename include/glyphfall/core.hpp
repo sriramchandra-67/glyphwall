@@ -20,9 +20,10 @@ struct Size {
 enum class Effect { Fall, Wipe, None };
 struct Settings {
     Effect effect = Effect::Fall;
-    int durationMs = 2800, startCols = 80, cols = 0, fps = 60;
+    int durationMs = 5000, startCols = 80, cols = 0, fps = 60;
     bool rtl = false, mono = false, contain = false, spaces = false;
     uint32_t seed = 42;
+    int maxCols = 200; // ceiling for automatic detail only
     bool operator==(const Settings&) const = default;
 };
 struct Glyph {
@@ -59,6 +60,7 @@ struct Stage {
     double t = 0;  // normalized storyboard seconds 0..2.8
     std::string phase;
 };
+int automaticColumns(Size, const Settings&);
 Stage stage(double elapsed, const Settings&, Size);
 class Motion {
     struct Impl;

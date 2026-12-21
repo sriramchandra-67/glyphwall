@@ -109,18 +109,31 @@ void Socket::acceptOne(const std::function<void(Client, Options)>& dispatch) {
         c->reply({{"error", e.what()}});
     }
 }
-int client(const Options& o) {
+Client openControl(bool nonblocking) {
     auto path = runtime();
     auto a = address(path);
-    Peer c(socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
-    if (c.fd < 0)
+    auto c = std::make_shared<Peer>(
+        socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0), 0));
+    if (c->fd < 0)
         fail("Create client");
-    if (connect(c.fd, (sockaddr*)&a, sizeof(a)))
-        fail("Cannot reach " + path.string() + ". Start glyphfall daemon");
+    if (connect(c->fd, (sockaddr*)&a, sizeof(a))) {
+        const int code = errno;
+        throw std::system_error(code, std::generic_category(),
+                                "Cannot reach " + path.string() + ". Start glyphfall daemon");
+    }
+    return c;
+}
+Json readReply(int fd) {
+    return Json::parse(receive(fd));
+}
+int client(const Options& o) {
+    auto connection = openControl(false);
+    Peer& c = *connection;
     Args args{o.command};
     for (auto& [k, v] : o.values.items()) {
         args.push_back("--" + k);
-        if (k != "json" && k != "mono" && k != "color" && k != "spaces" && k != "replay")
+        if (k != "json" && k != "mono" && k != "color" && k != "spaces" && k != "no-spaces" &&
+            k != "replay")
             args.push_back(v.get<std::string>());
     }
     for (auto& f : o.paths)
@@ -129,7 +142,7 @@ int client(const Options& o) {
     pollfd p{c.fd, POLLIN, 0};
     if (poll(&p, 1, 30000) <= 0)
         throw std::runtime_error("No response in 30 s. Check glyphfall status");
-    auto data = Json::parse(receive(c.fd));
+    auto data = readReply(c.fd);
     if (data.contains("error"))
         throw std::runtime_error(data["error"].get<std::string>());
     if (o.command == "status")

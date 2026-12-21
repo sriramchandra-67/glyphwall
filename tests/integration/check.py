@@ -18,10 +18,15 @@ sky, red, video = "landscape.png", "scarlet.png", "motion.mp4"
 beats = [0, .20, .55, .85, 1.25, 1.45, 1.90, 2.25, 2.70, 2.80, 3.50]
 
 
-def capture(name, old, new, times, *flags, size="1920x1080"):
+def capture(name, old, new, times, *flags, size="1920x1080", defaults=False):
     folder = args.out / name
     cmd = [args.binary.resolve(), "capture", "--dir", folder, "--size", size,
            "--to", args.fixtures/new, "--seed", "42", *flags]
+    # These reference crops and timestamps use the original 2.8 s, 320-column storyboard.
+    if not defaults and "--duration-ms" not in flags:
+        cmd += ["--duration-ms", "2800"]
+    if not defaults and "--cols" not in flags:
+        cmd += ["--cols", "320"]
     if old:
         cmd += ["--from", args.fixtures/old]
     if times:
@@ -192,6 +197,16 @@ def movies():
 if __name__ == "__main__":
     if not __debug__:
         parser.error("Run without Python optimization to enable assertions")
+    default, rows = capture("default", sky, red, [0, 2.5, 4.9, 5.0], defaults=True)
+    assert [r["phase"] for r in rows] == ["fall", "hold", "resolved", "steady"]
+    assert rows[-1]["a"] == rows[-1]["b"] == "200"
+    # Compare defaults against explicit settings with the same sampling history.
+    explicit, _ = capture("explicit200", sky, red, [0, 2.5, 4.9, 5.0],
+                          "--duration-ms", "5000", "--cols", "200")
+    for index in range(4):
+        same(default(index), explicit(index))
+    same(default(2), default(3))
+    print("5-second default transition and 200-column endpoint passed")
     stills()
     cadence()
     if not args.stills_only:
