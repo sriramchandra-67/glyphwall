@@ -2,6 +2,12 @@
 
 **ASCII live wallpaper for Linux.** The old wallpaper falls away in colored letters. The next image appears in large glyphs, then sharpens into detail. Use a photo or a silent, looping video.
 
+| Coarse stage | Settled detail |
+| :---: | :---: |
+| ![Large colored ASCII characters forming a red fish during the Fall transition](docs/assets/fall-coarse.png) | ![Smaller, denser ASCII characters in the settled red fish wallpaper](docs/assets/fall-settled.png) |
+
+*Two frames rendered by Glyphfall from the bundled samples at 1.45 s and 2.80 s.*
+
 Glyphfall is a native C++ command-line app. It renders with OpenGL and decodes video with FFmpeg. A settled still stops redrawing; videos follow the source timing up to the selected FPS cap.
 
 ## What works today
