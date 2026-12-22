@@ -4,7 +4,9 @@ Turn a photo or a looping video into an ASCII wallpaper for **Windows and Linux*
 
 **[Download Glyphfall for Windows x64](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** · [Windows setup](#windows-x64) · [Linux setup](#linux-desktop-support) · [Picker guide](#shared-picker-workflow)
 
-[Release notes and checksum](https://github.com/tetsuyakaito/glyphwall/releases/tag/v1.0.2)
+[![The Glyphfall picker closes to reveal a blue katana. Falling characters switch to a samurai sword with drifting petals, then back to the blue katana.](docs/assets/windows-swords.webp)](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-Windows-Swords.mp4)
+
+[Download the 21-second Windows demo in 1080p](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-Windows-Swords.mp4) · [Release notes and checksum](https://github.com/tetsuyakaito/glyphwall/releases/tag/v1.0.2)
 
 ## Windows x64
 
@@ -18,6 +20,8 @@ Glyphfall runs behind the icons on your main monitor. This preview was tested on
 4. Choose **Open File** and select a photo or video. Click **Preview** to see the effect inside the app, or go straight to **Apply wallpaper** to put it on your desktop.
 
 > The installer is unsigned. Windows may show an unknown publisher warning. Check that you downloaded it from the official release and only continue if you trust the file.
+
+![The Windows picker previewing Blue Katana, with Fall transition settings and the Apply wallpaper button](docs/assets/windows-blue-katana.png)
 
 **Want a slideshow?** Choose **Browse Folder**, select **Use this folder**, pick a thumbnail and click **Apply wallpaper**. With at least two supported files, Glyphfall changes the wallpaper every two minutes. Change **Shuffle** to **Off** for manual switching.
 
@@ -263,4 +267,4 @@ For isolated desktop testing with KWin, D-Bus and Xwayland available, run `tests
 
 ## License
 
-Glyphfall code is licensed under [GPL-3.0-or-later](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and [Windows dependency sources](packaging/windows-sources.md).
+Glyphfall code is licensed under [GPL-3.0-or-later](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and [Windows dependency sources](packaging/windows-sources.md). The two wallpapers shown in the demo belong to their respective creators. Bring your own images and videos to use with Glyphfall.
