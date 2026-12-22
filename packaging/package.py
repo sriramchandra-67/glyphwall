@@ -1,5 +1,6 @@
 """Stage the x64 Release build in a fresh directory and compile the NSIS installer."""
 from pathlib import Path
+import argparse
 import gzip
 import hashlib
 import json
@@ -10,21 +11,13 @@ import subprocess
 import tarfile
 import tempfile
 
-import pefile
+from windows_release import CACHE_VERSION, one_match, write_source_notice
 
 root = Path(__file__).resolve().parents[1]
-os.chdir(root)
 build = root / "build-windows"
 deps = root / "build-deps"
 prefix = deps / "ucrt64"
 logs = root / "build-logs"
-logs.mkdir(exist_ok=True)
-cache = (build / "CMakeCache.txt").read_text()
-for setting in ("CMAKE_BUILD_TYPE:STRING=Release", "GLYPHFALL_DIAGNOSTICS:BOOL=OFF"):
-    if setting not in cache.splitlines():
-        raise SystemExit("Required build setting: " + setting)
-version = re.search(r"CMAKE_PROJECT_VERSION:STATIC=([0-9.]+)", cache)[1]
-
 
 
 def digest(path):
@@ -39,7 +32,6 @@ def deploy():
         shutil.copytree(root / directory, stage / directory)
     shutil.copy2("LICENSE", stage)
     shutil.copy2("THIRD_PARTY_NOTICES.md", stage)
-    shutil.copy2("packaging/windows-sources.md", stage)
     shutil.copytree("packaging/notices", stage / "licenses" / "additional")
     subprocess.run([prefix / "bin/windeployqt.exe", "--release", "--no-translations",
                     "--no-opengl-sw", "--no-system-d3d-compiler", "--no-system-dxc-compiler",
@@ -55,6 +47,8 @@ def deploy():
 
 
 def deploy_imports():
+    import pefile
+
     available = {p.name.lower(): p for p in (prefix / "bin").glob("*.dll")}
     system = Path(os.environ["SystemRoot"]) / "System32"
     queue = [*stage.rglob("*.dll"), *stage.glob("*.exe")]
@@ -117,7 +111,7 @@ def inventory():
     print("Runtime DLLs", len(inventory), flush=True)
 
 
-def installer():
+def installer(version):
     with (logs / "uninstall.nsh").open("w", encoding="utf-8-sig") as stream:
         for file in sorted(stage.rglob("*"), reverse=True):
             operation = "RMDir" if file.is_dir() else "Delete"
@@ -131,9 +125,24 @@ def installer():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release", action="store_true",
+                        help="Require a matching GitHub release tag and source commit")
+    args = parser.parse_args()
+    os.chdir(root)
+    cache = (build / "CMakeCache.txt").read_text()
+    for setting in ("CMAKE_BUILD_TYPE:STRING=Release", "GLYPHFALL_DIAGNOSTICS:BOOL=OFF"):
+        if setting not in cache.splitlines():
+            parser.exit(1, "Required build setting: " + setting + "\n")
+    version = one_match(CACHE_VERSION, cache, "configured project version")
+    logs.mkdir(exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=logs))
+    try:
+        write_source_notice(stage, version, release_build=args.release)
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as failure:
+        parser.exit(1, f"Windows source notice failed: {failure}\n")
     print("Stage", stage, flush=True)
     deploy()
     deploy_imports()
     inventory()
-    installer()
+    installer(version)

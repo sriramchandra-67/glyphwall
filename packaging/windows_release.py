@@ -16,6 +16,8 @@ CMAKE_VERSION = re.compile(
     r"(?im)^\s*project\s*\(\s*glyphfall\s+VERSION\s+(" + VERSION + r")(?=\s|\))"
 )
 CACHE_VERSION = re.compile(r"(?m)^CMAKE_PROJECT_VERSION:STATIC=(" + VERSION + r")$")
+PROJECT_REPOSITORY = "tetsuyakaito/glyphwall"
+SOURCE_NOTICE_MARKER = "<!-- Package build provenance -->"
 
 
 def git(*args):
@@ -48,6 +50,36 @@ def validate(ref, event_sha):
     if git("status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Tracked source files differ from the release commit")
     return version, commit
+
+
+def write_source_notice(stage, configured_version, *, release_build=False):
+    """Render the application source identity before NSIS embeds the notice."""
+    if release_build:
+        server = "https://github.com"
+        if (os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY")) != (server, PROJECT_REPOSITORY):
+            raise ValueError("Release packaging requires the canonical Glyphwall repository on GitHub")
+        version, commit = validate(os.environ["GITHUB_REF"], os.environ["GITHUB_SHA"])
+        if configured_version != version:
+            raise ValueError(f"Configured version {configured_version} does not match tag version {version}")
+        project = f"{server}/{PROJECT_REPOSITORY}"
+        provenance = (
+            f"**Glyphfall v{version} Windows installer candidate**\n\n"
+            f"- [Windows release page]({project}/releases/tag/v{version}) (once published)\n"
+            f"- [Application source at `{commit}`]({project}/tree/{commit})\n"
+            f"- [Download the application source archive]({project}/archive/{commit}.tar.gz)"
+        )
+    else:
+        provenance = (
+            f"**Glyphfall {configured_version}: local build, not a verified release.**\n\n"
+            "Use the builder's checkout, including any local changes, for the application source."
+        )
+    template = ROOT / "packaging/windows-sources.md"
+    notice = template.read_text(encoding="utf-8")
+    if notice.count(SOURCE_NOTICE_MARKER) != 1:
+        raise ValueError("Expected exactly one build provenance marker in the Windows source notice")
+    (stage / template.name).write_text(
+        notice.replace(SOURCE_NOTICE_MARKER, provenance), encoding="utf-8", newline="\n"
+    )
 
 
 def bundle(output, version, commit, compiler_package, compiler_version):

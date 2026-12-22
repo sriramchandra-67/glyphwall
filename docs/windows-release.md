@@ -12,7 +12,7 @@ tag to repair a provenance mismatch. For a future preview:
    configured build, or installer product version. It builds both Windows
    presets and runs hosted, non-GPU tests. It does **not** run interactive
    desktop tests or publish a GitHub release.
-3. Download the candidate artifact from its Actions run. It contains the
+3. Create a dated [desktop acceptance record](preview-acceptance-record.md). Download the candidate artifact from its Actions run. It contains the
    **unsigned** installer, `SHA256SUMS`, and `provenance.json` with its source
    commit, build run and attempt, compiler package/version, and dependency-lock
    hash. Verify the extracted installer against `SHA256SUMS`.

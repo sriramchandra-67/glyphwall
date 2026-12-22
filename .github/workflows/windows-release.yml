@@ -89,7 +89,7 @@ jobs:
           . ./packaging/env.ps1
           $gcc = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin\gcc.exe'
           $gccVersion = & $gcc -dumpfullversion
-          & $nativePython packaging/package.py
+          & $nativePython packaging/package.py --release
           $installer = Get-Item "build-windows/Glyphfall-$env:RELEASE_VERSION-x64-Setup.exe"
           if ($installer.VersionInfo.ProductVersion -ne $env:RELEASE_VERSION) {
             throw "Installer ProductVersion does not match v$env:RELEASE_VERSION"
