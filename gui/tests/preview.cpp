@@ -47,9 +47,13 @@ class PreviewTest : public QObject {
         r.settings.rtl = true;
         r.settings.durationMs = duration;
         const double end = (effect == "none" ? 0. : duration / 1000.) + (video ? 3 : 0);
+#ifdef Q_OS_WIN
+        const auto source = tmp.filePath(video ? "Film '夜'.mp4" : "Art '夜'.png");
+#else
         const auto source = tmp.filePath(video ? "Film '夜'.mp4" : "Art \"夜\".png");
-        QVERIFY(QFile::copy(QString::fromStdString(r.source.string()), source));
-        r.source = source.toStdString();
+#endif
+        QVERIFY(QFile::copy(QString::fromStdString(gf::utf8(r.source)), source));
+        r.source = gf::pathFromUtf8(source.toStdString());
         QStringList args{"capture",
                          "--to",
                          source,
@@ -71,7 +75,7 @@ class PreviewTest : public QObject {
             r.oldTime = 1.4;
             r.oldSettings.cols = 128;
             r.oldSettings.mono = true;
-            args << "--from" << QString::fromStdString(r.outgoing.string()) << "--old-time" << "1.4"
+            args << "--from" << QString::fromStdString(gf::utf8(r.outgoing)) << "--old-time" << "1.4"
                  << "--old-cols" << "128" << "--old-mono";
         }
         Preview preview;

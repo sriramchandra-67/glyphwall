@@ -6,6 +6,10 @@
 #include <fstream>
 #include <iostream>
 #include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#undef near
+#endif
 
 using namespace gf;
 using namespace std::chrono_literals;
@@ -95,7 +99,13 @@ static void colors(){
     }
 }
 static auto descriptors(){
+#ifdef _WIN32
+    DWORD count = 0;
+    assert(GetProcessHandleCount(GetCurrentProcess(), &count));
+    return count;
+#else
     return std::distance(fs::directory_iterator("/proc/self/fd"),fs::directory_iterator());
+#endif
 }
 static void cancel(const Path& fixtures){
     auto before=descriptors();

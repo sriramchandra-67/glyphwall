@@ -32,7 +32,7 @@ bool FolderState::save(const QString& path) const {
 void FolderState::attach(Library& library, Controller& picker, bool restore) {
     QString playlistPath;
     try {
-        playlistPath = QString::fromStdString(gf::xdgPath(true).string());
+        playlistPath = QString::fromStdString(gf::utf8(gf::xdgPath(true)));
     } catch (const std::exception& e) {
         qWarning("Cannot locate folder history: %s", e.what());
         return;

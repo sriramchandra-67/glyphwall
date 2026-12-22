@@ -12,7 +12,11 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -76,19 +80,30 @@ struct Input {
         auto& self = *static_cast<Input*>(opaque);
         if (whence == AVSEEK_SIZE)
             return self.size;
+        #ifdef _WIN32
+        auto pos = _lseeki64(self.fd, offset, whence & ~AVSEEK_FORCE);
+#else
         auto pos = lseek(self.fd, offset, whence & ~AVSEEK_FORCE);
+#endif
         return pos < 0 ? AVERROR(errno) : pos;
     }
     void openFile(const Path& path, AVFormatContext* fmt, const std::atomic_bool* flag) {
         stop = flag;
         if (!std::filesystem::is_regular_file(path))
-            throw std::runtime_error("Expected a regular local file: " + path.string());
+            throw std::runtime_error("Expected a regular local file: " + utf8(path));
+#ifdef _WIN32
+        fd = _wopen(path.c_str(), _O_RDONLY | _O_BINARY | _O_NOINHERIT);
+        struct _stat64 st{};
+        if (fd < 0 || _fstat64(fd, &st) < 0 || (st.st_mode & _S_IFMT) != _S_IFREG)
+            throw std::runtime_error("Cannot open regular media file: " + utf8(path));
+#else
         fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         if (fd < 0)
             check(AVERROR(errno), "Open media");
         struct stat st{};
         if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode))
             throw std::runtime_error("Invalid media file");
+#endif
         size = st.st_size;
         constexpr int capacity = 65536;
         auto* buf = static_cast<uint8_t*>(require(av_malloc(capacity)));
@@ -394,7 +409,8 @@ struct Stream::Impl {
     std::deque<Sample> queue;
     std::thread worker;
 
-    explicit Impl(const Path& file) : worker([this, file] { run(file); }) {}
+    Impl(const Path& file, double start)
+        : target(start), worker([this, file, start] { run(file, start); }) {}
     ~Impl() {
         {
             std::lock_guard lock(mutex);
@@ -403,10 +419,9 @@ struct Stream::Impl {
         changed.notify_one();
         worker.join();
     }
-    void run(const Path& file) {
+    void run(const Path& file, double time) {
         try {
             Source source(file, &stop);
-            double time = 0;
             while (!stop) {
                 auto frame = source.sample(time);
                 std::unique_lock lock(mutex);
@@ -425,11 +440,11 @@ struct Stream::Impl {
             }
         } catch (const std::exception& e) {
             std::lock_guard lock(mutex);
-            failure = file.string() + ": " + e.what();
+            failure = utf8(file) + ": " + e.what();
         }
     }
 };
-Stream::Stream(const Path& file) : p(std::make_unique<Impl>(file)) {
+Stream::Stream(const Path& file, double start) : p(std::make_unique<Impl>(file, start)) {
 }
 Stream::~Stream() = default;
 bool Stream::still() const {

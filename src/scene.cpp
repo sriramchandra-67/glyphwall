@@ -1,5 +1,6 @@
 #include <glyphfall/scene.hpp>
 #include <png.h>
+#include <fstream>
 #include <stdexcept>
 namespace gf {
 void checkGL(const char* op) {
@@ -50,8 +51,14 @@ void Target::save(const Path& file) const {
     im.height = size.h;
     im.format = PNG_FORMAT_RGBA;
     im.flags = PNG_IMAGE_FLAG_FAST;
-    if (!png_image_write_to_file(&im, file.c_str(), 0, data.data(), -size.w * 4, nullptr))
-        throw std::runtime_error(file.string() + ": " + im.message);
+    png_alloc_size_t length = PNG_IMAGE_PNG_SIZE_MAX(im);
+    std::vector<unsigned char> encoded(length);
+    if (!png_image_write_to_memory(&im, encoded.data(), &length, 0, data.data(), -size.w * 4, nullptr))
+        throw std::runtime_error(utf8(file) + ": " + im.message);
+    std::ofstream out(file, std::ios::binary);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out.write(reinterpret_cast<const char*>(encoded.data()), length);
+    out.close();
 }
 Scene::Scene(Path r, Motion& m, Size s)
     : root(std::move(r)), motion(m), size(s), front(std::make_unique<Target>(s)) {
@@ -97,6 +104,7 @@ void Scene::draw(Picture pic, double time) {
     auto b = state.b == state.a ? a : active->analyze(size, state.b, settings);
     front->bind();
     motion.draw(old, a, b, state, settings);
+    first = a;
     last = b;
     checkGL("draw");
 }

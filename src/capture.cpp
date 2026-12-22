@@ -1,8 +1,13 @@
 #include <glyphfall/app.hpp>
 #include <glyphfall/media.hpp>
 #include <glyphfall/scene.hpp>
-#include <epoxy/egl.h>
+#include <glyphfall/offscreen.hpp>
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
 #include <sys/resource.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -12,38 +17,47 @@
 #include <sstream>
 namespace gf {
 namespace {
-struct Offscreen {
-    EGLDisplay display;
-    EGLContext context;
-    Offscreen() {
-        display = eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
-        if (!eglInitialize(display, nullptr, nullptr) || !eglBindAPI(EGL_OPENGL_API))
-            throw std::runtime_error(
-                "Surfaceless EGL initialization failed. Check libglvnd and your GPU driver.");
-        EGLint cfg[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-                        EGL_NONE};
-        EGLConfig c{};
-        EGLint n = 0;
-        if (!eglChooseConfig(display, cfg, &c, 1, &n) || !n)
-            throw std::runtime_error("No EGL OpenGL configuration");
-        EGLint attrs[] = {EGL_CONTEXT_MAJOR_VERSION,
-                          4,
-                          EGL_CONTEXT_MINOR_VERSION,
-                          3,
-                          EGL_CONTEXT_OPENGL_PROFILE_MASK,
-                          EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
-                          EGL_NONE};
-        context = eglCreateContext(display, c, EGL_NO_CONTEXT, attrs);
-        if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context) || !context)
-            throw std::runtime_error("Surfaceless OpenGL 4.3 required");
-        glDisable(GL_DITHER);
+#ifdef _WIN32
+constexpr auto backend = "WGL";
+size_t peakKiB() {
+    PROCESS_MEMORY_COUNTERS counters{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters))
+        throw std::runtime_error("Cannot read process memory");
+    return counters.PeakWorkingSetSize / 1024;
+}
+double cpuSeconds() {
+    FILETIME start, end, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &start, &end, &kernel, &user))
+        throw std::runtime_error("Cannot read process time");
+    auto ticks = [](FILETIME f) { return (uint64_t(f.dwHighDateTime) << 32) + f.dwLowDateTime; };
+    return (ticks(kernel) + ticks(user)) / 1e7;
+}
+#else
+constexpr auto backend = "surfaceless EGL";
+size_t peakKiB() {
+    rusage ru{};
+    getrusage(RUSAGE_SELF, &ru);
+    return ru.ru_maxrss;
+}
+double cpuSeconds() { return double(std::clock()) / CLOCKS_PER_SEC; }
+#endif
+void saveGrids(const Scene& scene, const Path& path) {
+    std::ofstream file(path, std::ios::binary);
+    file.exceptions(std::ios::badbit | std::ios::failbit);
+    glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+    for (const auto& grid : {scene.old, scene.first, scene.last}) {
+        const int32_t dimensions[] = {grid.cols, grid.rows};
+        file.write(reinterpret_cast<const char*>(dimensions), sizeof dimensions);
+        if (!grid.cells)
+            continue;
+        std::vector<float> values(size_t(grid.cols) * grid.rows * 4);
+        glBindTexture(GL_TEXTURE_2D, grid.cells);
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, values.data());
+        checkGL("grid readback");
+        file.write(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(float));
     }
-    ~Offscreen() {
-        eglMakeCurrent(display, 0, 0, EGL_NO_CONTEXT);
-        eglDestroyContext(display, context);
-        eglTerminate(display);
-    }
-};
+    file.close();
+}
 using Clock = std::chrono::steady_clock;
 double ms(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
@@ -73,7 +87,7 @@ int capture(const Options& o, const Path& root) {
         for (int i = 0; i <= int(end * s.fps + 1e-6); ++i)
             times.push_back(double(i) / s.fps);
     }
-    Path dir = o.get("dir");
+    Path dir = pathFromUtf8(o.get("dir"));
     std::filesystem::create_directories(dir);
     std::ofstream csv(dir / "frames.csv");
     csv.exceptions(std::ios::failbit | std::ios::badbit);
@@ -82,7 +96,7 @@ int capture(const Options& o, const Path& root) {
     Motion motion(root);
     Scene scene(root, motion, size);
     if (o.has("from")) {
-        Decoder previous(o.get("from"));
+        Decoder previous(pathFromUtf8(o.get("from")));
         auto frame = previous.at(number(o.get("old-time", "0"), 0, 86400));
         auto old = s;
         old.effect = Effect::None;
@@ -93,14 +107,14 @@ int capture(const Options& o, const Path& root) {
         scene.handoff(scene.prepare(frame, old), old);
         scene.draw(frame, 0);
     }
-    Decoder incoming(o.get("to"));
+    Decoder incoming(pathFromUtf8(o.get("to")));
     auto first = incoming.at(0);
     scene.handoff(scene.prepare(first, s), s);
     glFinish();
     std::vector<double> costs, decodes;
     int missed = 0;
     auto start = Clock::now();
-    auto cpu = std::clock();
+    auto cpu = cpuSeconds();
     for (size_t i = 0; i < times.size(); ++i) {
         auto t0 = Clock::now();
         auto frame = incoming.at(times[i]);
@@ -119,21 +133,21 @@ int capture(const Options& o, const Path& root) {
             std::ostringstream name;
             name << std::setfill('0') << std::setw(6) << i << ".png";
             scene.front->save(dir / name.str());
+            if (std::getenv("GLYPHFALL_DUMP_GRIDS"))
+                saveGrids(scene, (dir / name.str()).replace_extension(".grid"));
         }
     }
     const double wall = ms(start, Clock::now());
-    rusage ru{};
-    getrusage(RUSAGE_SELF, &ru);
     std::sort(costs.begin(), costs.end());
     std::sort(decodes.begin(), decodes.end());
     auto q = [](const auto& a, double pct) { return a[std::ceil(a.size() * pct) - 1]; };
-    Json result = {{"backend", "surfaceless EGL"},
+    Json result = {{"backend", backend},
                    {"gpu", (const char*)glGetString(GL_RENDERER)},
                    {"gl", (const char*)glGetString(GL_VERSION)},
                    {"samples", times.size()},
-                   {"cpu_percent", 100000. * (std::clock() - cpu) / CLOCKS_PER_SEC / wall},
+                   {"cpu_percent", 100000. * (cpuSeconds() - cpu) / wall},
                    {"wall_ms", wall},
-                   {"max_rss_kib", ru.ru_maxrss},
+                   {"max_rss_kib", peakKiB()},
                    {"over_budget", missed},
                    {"render_p50_ms", q(costs, .5)},
                    {"render_p95_ms", q(costs, .95)},

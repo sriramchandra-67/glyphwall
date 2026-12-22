@@ -217,9 +217,13 @@ Rectangle {
                 onActiveFocusChanged: if (activeFocus) panel.reveal(this)
             }
             Label { text: "Output"; visible: advanced.checked }
+            Label {
+                visible: advanced.checked && Qt.platform.os === "windows"
+                text: "Primary display"
+            }
             Choice {
                 objectName: "target"
-                visible: advanced.checked
+                visible: advanced.checked && Qt.platform.os !== "windows"
                 hint: "Apply to one output or adapt independently to all outputs."
                 property var outputs: []
                 function updateOutputs() {
@@ -271,6 +275,31 @@ Rectangle {
                 hint: "Save common rendering settings for future starts. Excludes file and output."
                 onClicked: picker.saveDefaults()
                 onActiveFocusChanged: if (activeFocus) panel.reveal(this)
+            }
+            Toggle {
+                Layout.columnSpan: 2
+                visible: typeof lifecycle !== "undefined"
+                text: "Start at Windows sign-in"
+                checked: typeof lifecycle !== "undefined" && lifecycle.startup
+                onClicked: lifecycle.startup = checked
+            }
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                color: "#ffa86b"
+                wrapMode: Text.Wrap
+                visible: text.length > 0
+                text: typeof lifecycle !== "undefined" ? lifecycle.error : ""
+            }
+            Loader {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                active: typeof performanceModel !== "undefined"
+                visible: active
+                source: "Performance.qml"
+                onLoaded: item.reveal.connect(panel.reveal)
             }
         }
     }

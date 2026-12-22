@@ -1,6 +1,6 @@
 # Glyphfall
 
-**ASCII live wallpaper for Linux.** The old wallpaper falls away in colored letters. The next image appears in large glyphs, then sharpens into detail. Use a photo or a silent, looping video.
+**ASCII live wallpaper for Linux and Windows x64.** The old wallpaper falls away in colored letters. The next image appears in large glyphs, then sharpens into detail. Use a photo or a silent, looping video.
 
 | Coarse stage | Settled detail |
 | :---: | :---: |
@@ -8,7 +8,7 @@
 
 *Two frames rendered by Glyphfall from the bundled samples at 1.45 s and 2.80 s.*
 
-Glyphfall is a native C++ app with a command-line interface and an optional Linux picker. It renders with OpenGL and decodes video with FFmpeg. A settled still stops redrawing; videos follow the source timing up to the selected FPS cap.
+Glyphfall is a native C++ app with a command-line interface and an optional Qt Quick picker. It renders with OpenGL and decodes video with FFmpeg. A settled still stops redrawing; videos follow the source timing up to the selected FPS cap.
 
 ## What works today
 
@@ -16,8 +16,86 @@ Glyphfall is a native C++ app with a command-line interface and an optional Linu
 | --- | --- |
 | **Wayland** | Needs `zwlr_layer_shell_v1`. Tested on Arch with Niri and in isolated KWin sessions. Existing wallpaper layers may cover it. Other desktop setups are not confirmed. |
 | **X11** | Experimental. Tested in isolated Xwayland, not on a full Xorg desktop. |
-| **GNOME Wayland / Windows** | No live wallpaper support in this version. |
-| **Install** | Build from source. Requires desktop OpenGL 4.3. The Linux picker is optional. No installer or background service is installed for you. |
+| **GNOME Wayland** | Requires a compatible layer-shell compositor. |
+| **Windows** | Experimental primary-display host. Tested with Explorer on Windows 11 build 26300.10075. Windows 10 22H2 validation is open. |
+| **Install** | Build from source on Linux or Windows. Desktop OpenGL 4.3 is required. |
+
+## Windows x64
+
+No Windows installer is published with this branch. If you build the unsigned setup locally,
+run it to install in `%LOCALAPPDATA%\Programs\Glyphfall`. Open **Glyphfall** from Start. Select an image or video, optionally
+preview it, then choose **Apply wallpaper**. The daemon starts on demand. Only the primary display
+is targeted. Explorer's desktop layout is undocumented and may change with Windows updates.
+
+Use **Stop wallpaper** in the picker to bring back your normal background while leaving
+the picker open. To close everything, press the Windows key, type **Exit Glyphfall** and
+press Enter. If the tray is inaccessible, press Win+R and run
+`"%LOCALAPPDATA%\Programs\Glyphfall\glyphfall-gui.exe" --shutdown`.
+
+Minimize to the tray or close the picker to leave the active wallpaper running. The tray opens the
+picker and provides Previous, Next, Pause, Resume and Exit. Select **Start at Windows sign-in** in
+Settings to restore the last applied selection, settings, playlist and manual pause on login.
+It defaults to off. Disable it in the same drawer. Running setup again closes this installation's
+processes and replaces the payload. Remove Glyphfall through Windows Installed Apps. The uninstaller
+keeps settings unless you explicitly select personal data removal.
+
+The CLI and picker share the same v1 commands. For example, from PowerShell with a wallpaper active
+
+```powershell
+$g = Join-Path $env:LOCALAPPDATA 'Programs\Glyphfall\glyphfall.exe'
+& $g status --json
+& $g adjust --fps 30
+& $g pause
+& $g resume
+```
+
+A successful Apply confirms that the engine prepared the source. Check `visible`, `host_error`,
+`reason` and `gpu` in status. If Explorer is still initializing, use **Retry desktop attachment**
+in the tray or run `& $g retry`. A failed attach leaves the ordinary desktop visible. A driver
+without desktop GL 4.3 cannot render. Choose the GPU for each executable in Windows Graphics
+settings and relaunch to change adapters. Keep both programs beside the packaged DLLs, Qt plugins,
+`qml/`, `shaders/` and `fonts/`. Set `GLYPHFALL_ROOT` only for an alternate asset tree.
+For command-line troubleshooting run `& $g daemon` in a terminal with the previous instance exited.
+Set `GLYPHFALL_TRACE` to a writable CSV path before starting that daemon to record frame timings.
+
+Under `%LOCALAPPDATA%\Glyphfall`, `config.json` contains rendering defaults, `picker.json` remembers
+browsing, `playlist.json` tracks folder selection, `session.json` records successful playback state,
+and `performance.json` contains power and application rules. Thumbnail caching is in memory.
+
+**Performance** defaults to Keep running for a focused ordinary app and Pause for maximized,
+fullscreen, fully covered, battery and battery saver conditions. Pause freezes video and rotation.
+Stop releases the decoder and renderer and reveals the Windows background. Restoration resumes at the
+last presented sample. Lock, display off and suspend enforce at least Pause. The first matching
+executable rule replaces general window rules. Select a file, choose full path or filename, choose
+a condition and action, then use Up to raise priority. The strongest remaining power, manual and
+window action wins. Manual pause persists through automatic changes. Battery FPS limits submission
+without changing media speed. Zero keeps the usual cap.
+
+### Build and test on Windows
+
+Use PowerShell 7, native x64 Python 3.14+ and MSYS2 UCRT64 GCC on PATH. The tested compiler is
+GCC 16.2.0-7. The project-local lockfile pins Qt 6.12.1, FFmpeg 9.1, CMake 4.5.2, Ninja, NSIS 3.13
+and their dependencies by archive hash. Preserve downloaded archives for future rebuilds.
+
+```powershell
+python packaging/deps.py
+python -m pip install --target build-deps/python pefile==2024.8.26 Pillow==13.0.0 psutil==7.2.2
+. ./packaging/env.ps1
+cmake --preset windows-cli -DGLYPHFALL_DIAGNOSTICS=OFF
+cmake --build --preset windows-cli
+ctest --preset windows-cli
+cmake --preset windows -DGLYPHFALL_DIAGNOSTICS=OFF
+cmake --build --preset windows
+ctest --preset windows
+& $nativePython packaging/package.py
+```
+
+Run `build-windows/glyphfall-gui.exe` from the same shell. Setup is written to `build-windows/`.
+The CLI build excludes Qt. On a runner without desktop GL use `ctest --preset windows -LE gpu`.
+For full validation see [Windows acceptance](docs/windows-acceptance.md).
+See [shared effects and controls](docs/architecture.md#add-a-shared-effect-or-control) for the common implementation path. Check the generated
+`dependencies.json` and license files before redistribution. The packaged FFmpeg build reports
+GPL-3.0-or-later. Source distribution, licensing and signing remain release tasks.
 
 ## Build from source on Arch
 
@@ -54,7 +132,9 @@ Launching without an argument reopens the last confirmed folder, even when a dif
 
 The picker remembers your folder and selection in `$XDG_STATE_HOME/glyphfall/picker.json` (default `~/.local/state/glyphfall/picker.json`). Opening a single file leaves that history intact.
 
-The picker embeds QML and icons. It looks for the matching `glyphfall` beside itself, and both binaries use the compiled source path for `shaders/` and `fonts/`. If you move the source, rebuild or export `GLYPHFALL_ROOT` as the new checkout path. The resizable window uses app ID `glyphfall-gui`. A tiling compositor can match this ID to float the window. Glyphfall leaves compositor settings alone.
+The Linux picker embeds QML and icons. It looks for the matching `glyphfall` beside itself, and both binaries use the compiled source path for `shaders/` and `fonts/`. If you move the source, rebuild or export `GLYPHFALL_ROOT` as the new checkout path. The resizable window uses app ID `glyphfall-gui`. A tiling compositor can match this ID to float the window. Glyphfall leaves compositor settings alone.
+
+## Shared picker workflow
 
 1. **Open File** (Ctrl+O) or **Browse Folder** (Ctrl+Shift+O) selects a candidate. Thumbnails show the original media. **Settings** (Ctrl+,) opens the drawer. Escape closes it. With an active wallpaper, rendering edits apply live to the selected output or all outputs. A short delay groups rapid edits. Only the controls you change are sent to the active wallpaper, so changing the FPS cap does not reset its color, detail, or transition. Valid numbers apply as you type. Editing never selects the file you are browsing.
 2. **Apply wallpaper** works immediately after choosing a readable file. **Preview** is optional. It renders locally, holds a still or plays three seconds of video after the transition, then freezes. Cancel stops the preview. Replay runs a completed preview again. An old preview is labeled stale when the selection changes.
@@ -64,9 +144,9 @@ The picker embeds QML and icons. It looks for the matching `glyphfall` beside it
 
 **Save defaults** atomically updates the common config, omitting `cols` for Auto. The output target stays local to the window. The picker reports malformed, incompatible or read-only configs without replacing them. Live edits change the active wallpaper and preserve its media clock and pause state. Changing animation settings demonstrates the updated transition when playing. Save defaults persists the settings for future starts. The running daemon retains its startup defaults for later CLI commands that omit options.
 
-The preview renders one named output at native pixel size and scales the result into the window. Other outputs adapt independently. The outgoing picture is an approximation from the daemon's last reported source and media time. If unavailable, the preview labels a neutral background. Preview supports at most 8192 pixels on either side and 16,777,216 pixels total, caps presentation at 60 fps or the chosen lower cap, and queues at most one frame. The desktop keeps the requested FPS cap. Source thumbnails use one decoder and a cache of up to 96 stills.
+The preview renders one named output at native pixel size and scales the result into the window. On Linux other outputs adapt independently. The outgoing picture is an approximation from the daemon's last reported source and media time. If unavailable, the preview labels a neutral background. Preview supports at most 8192 pixels on either side and 16,777,216 pixels total, caps presentation at 60 fps or the chosen lower cap, and queues at most one frame. The desktop keeps the requested FPS cap. Source thumbnails use one decoder and a cache of up to 96 stills.
 
-## Try your first switch
+## Try your first switch on Linux
 
 In a terminal inside your graphical session, run this from the repository root:
 

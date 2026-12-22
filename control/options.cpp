@@ -28,6 +28,12 @@ Options::Options(const Args& a) {
     command = a[0];
     std::set<std::string> allowed,
         flags = {"mono", "color", "spaces", "no-spaces", "replay", "json", "bench", "old-mono"};
+#ifdef _WIN32
+    if (command == "daemon")
+        flags.insert("restore");
+    if (command == "retry" && a.size() == 1)
+        return;
+#endif
     if (command == "capture" || command == "set" || command == "playlist" || command == "next" ||
         command == "prev" || command == "daemon" || command == "adjust")
         allowed = {"transition", "duration-ms", "start-cols", "cols",  "max-cols", "direction", "fps",
@@ -35,9 +41,12 @@ Options::Options(const Args& a) {
     if (command == "capture")
         allowed.insert({"from", "to", "dir", "size", "times", "seconds", "old-time", "old-cols",
                         "old-mono", "bench"});
-    else if (command == "daemon")
+    else if (command == "daemon") {
         allowed.insert("backend");
-    else if (command == "adjust")
+#ifdef _WIN32
+        allowed.insert("restore");
+#endif
+    } else if (command == "adjust")
         allowed.insert("output");
     else if (command == "status")
         allowed.insert("json");

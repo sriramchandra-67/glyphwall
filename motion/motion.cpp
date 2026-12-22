@@ -12,7 +12,7 @@ namespace {
 std::string read(const Path& path) {
     std::ifstream f(path);
     if (!f)
-        throw std::runtime_error("Cannot read motion shader " + path.string());
+        throw std::runtime_error("Cannot read motion shader " + utf8(path));
     return {std::istreambuf_iterator<char>(f), {}};
 }
 GLuint compile(GLenum type, const std::string& text, const Path& path) {
@@ -26,7 +26,7 @@ GLuint compile(GLenum type, const std::string& text, const Path& path) {
         char log[4096]{};
         glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
         glDeleteShader(shader);
-        throw std::runtime_error(path.string() + ": " + log);
+        throw std::runtime_error(utf8(path) + ": " + log);
     }
     return shader;
 }

@@ -17,7 +17,7 @@ struct Program {
     explicit Program(const Path& path) {
         std::ifstream file(path);
         if (!file)
-            throw std::runtime_error("Cannot open " + path.string());
+            throw std::runtime_error("Cannot open " + utf8(path));
         std::string text(std::istreambuf_iterator<char>(file), {});
         const char* source = text.c_str();
         GLuint shader = glCreateShader(GL_COMPUTE_SHADER);
@@ -29,7 +29,7 @@ struct Program {
         if (!ok) {
             glGetShaderInfoLog(shader, sizeof log, nullptr, log);
             glDeleteShader(shader);
-            throw std::runtime_error(path.string() + " " + log);
+            throw std::runtime_error(utf8(path) + " " + log);
         }
         id = glCreateProgram();
         glAttachShader(id, shader);
@@ -40,7 +40,7 @@ struct Program {
         if (!ok) {
             glGetProgramInfoLog(id, sizeof log, nullptr, log);
             glDeleteProgram(id);
-            throw std::runtime_error(path.string() + " " + log);
+            throw std::runtime_error(utf8(path) + " " + log);
         }
     }
     GLint location(const char* name) const { return glGetUniformLocation(id, name); }

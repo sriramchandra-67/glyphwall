@@ -19,3 +19,14 @@ The `live_settings: true` capability advertises `adjust` and `--max-cols`. For e
 The `interval_minutes` status field indicates support for timed folder playback. Status includes `playlist_active`, `playlist_count`, `playlist_output` and `playlist_index` (zero-based index in the sorted source list). `set FILE --interval-minutes 2` selects FILE and shuffles its parent directory. `playlist DIRECTORY` starts at the first supported file and defaults to two minutes. The timer runs in the daemon. A folder with just one item stays on that item.
 
 Send `{"version":1,"args":["rotation","--interval-minutes","5"]}` to change the interval without switching files. Choose 0 for manual playback. Pause freezes the countdown. Next, Previous and automatic changes retain the playlist output and settings. Previous follows played history, and Next follows forward history before choosing another unplayed file. Automatic failure leaves the prior image in place and tries other files before waiting for the next interval.
+
+## Windows transport
+
+The Windows CLI and picker use the same v1 JSON and 65,536-byte limit over a message-mode
+named pipe. The endpoint includes the logon SID and session ID. Its ACL allows the current
+logon, remote clients are rejected and clients check the server logon. See `control/windows.cpp`.
+
+A successful apply and a visible desktop are separate states. Check `status --json` for
+`visible`, `host_error`, `reason` and `manual_paused`. Use `retry` to request attachment after
+a shell failure. A manual pause persists across automatic suspension. The daemon can start
+with `--restore` to load the last applied session independently of picker browsing history.

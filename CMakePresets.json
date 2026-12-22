@@ -1,8 +1,72 @@
 {
   "version": 3,
   "configurePresets": [
-    {"name":"release","generator":"Ninja","binaryDir":"${sourceDir}/build","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","BUILD_TESTING":"ON"}}
+    {
+      "name": "release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "windows-cli",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-windows-cli",
+      "cacheVariables": {
+        "GLYPHFALL_BUILD_GUI": "OFF",
+        "CMAKE_PREFIX_PATH": "${sourceDir}/build-deps/ucrt64"
+      }
+    },
+    {
+      "name": "windows",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-windows",
+      "cacheVariables": {
+        "GLYPHFALL_BUILD_GUI": "ON",
+        "CMAKE_PREFIX_PATH": "${sourceDir}/build-deps/ucrt64"
+      }
+    }
   ],
-  "buildPresets": [{"name":"release","configurePreset":"release","jobs":6}],
-  "testPresets": [{"name":"release","configurePreset":"release","output":{"outputOnFailure":true}}]
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "jobs": 6
+    },
+    {
+      "name": "windows-cli",
+      "configurePreset": "windows-cli",
+      "jobs": 6
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "jobs": 6
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-cli",
+      "configurePreset": "windows-cli",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
 }

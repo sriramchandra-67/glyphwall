@@ -1,0 +1,132 @@
+"""Stage the x64 Release build in a fresh directory and compile the NSIS installer."""
+from pathlib import Path
+import gzip
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+import pefile
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+build = root / "build-windows"
+deps = root / "build-deps"
+prefix = deps / "ucrt64"
+logs = root / "build-logs"
+logs.mkdir(exist_ok=True)
+cache = (build / "CMakeCache.txt").read_text()
+for setting in ("CMAKE_BUILD_TYPE:STRING=Release", "GLYPHFALL_DIAGNOSTICS:BOOL=OFF"):
+    if setting not in cache.splitlines():
+        raise SystemExit("Required build setting: " + setting)
+version = re.search(r"CMAKE_PROJECT_VERSION:STATIC=([0-9.]+)", cache)[1]
+
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def deploy():
+    for name in ("glyphfall.exe", "glyphfall-gui.exe"):
+        shutil.copy2(build / name, stage)
+    for directory in ("shaders", "fonts"):
+        shutil.copytree(root / directory, stage / directory)
+    shutil.copy2("THIRD_PARTY_NOTICES.md", stage)
+    subprocess.run([prefix / "bin/windeployqt.exe", "--release", "--no-translations",
+                    "--no-opengl-sw", "--no-system-d3d-compiler", "--no-system-dxc-compiler",
+                    "--no-compiler-runtime", "--no-third-party-libraries",
+                    "--skip-plugin-types", "qmltooling,generic", "--qmldir", root / "gui",
+                    "--dir", stage, stage / "glyphfall-gui.exe"], check=True)
+    for file in stage.rglob("*.qmltypes"):
+        file.unlink()
+    (stage / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=.\nQmlImports=qml\n")
+    for name in ("platforms/qwindows.dll", "imageformats/qsvg.dll", "qml/QtQuick/Controls/qmldir"):
+        if not (stage / name).is_file():
+            raise FileNotFoundError(name)
+
+
+def deploy_imports():
+    available = {p.name.lower(): p for p in (prefix / "bin").glob("*.dll")}
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    queue = [*stage.rglob("*.dll"), *stage.glob("*.exe")]
+    for binary in queue:
+        with pefile.PE(str(binary), fast_load=True) as image:
+            if image.FILE_HEADER.Machine != 0x8664:
+                raise ValueError(binary)
+            image.parse_data_directories(directories=[1, 13])
+            for entry in [*getattr(image, "DIRECTORY_ENTRY_IMPORT", []),
+                          *getattr(image, "DIRECTORY_ENTRY_DELAY_IMPORT", [])]:
+                name = entry.dll.decode("ascii").lower()
+                if name.startswith(("api-ms-", "ext-ms-")) or (stage / name).exists():
+                    continue
+                if name in available:
+                    source = available[name]
+                    target = stage / source.name
+                    shutil.copy2(source, target)
+                    queue.append(target)
+                elif not (system / name).exists():
+                    raise FileNotFoundError(f"{binary.name} needs {name}")
+
+
+def inventory():
+    # Map deployed files to the MSYS2 package manifests, including compiler runtimes.
+    owners = {}
+    packages = {}
+    for archive in json.loads(Path("packaging/ucrt64.json").read_text()):
+        with tarfile.open(deps / archive, "r|*") as pkg:
+            files = info = None
+            for member in pkg:
+                if member.name == ".PKGINFO":
+                    info = pkg.extractfile(member).read().decode()
+                    name = re.search(r"(?m)^pkgname = (.+)", info)[1].removeprefix("mingw-w64-ucrt-x86_64-")
+                    packages[name] = dict(archive=archive, licenses=re.findall(r"(?m)^license = (.+)", info))
+                if member.name == ".MTREE":
+                    files = gzip.decompress(pkg.extractfile(member).read()).decode()
+                if files and info:
+                    for dll in re.findall(r"(?im)^\./ucrt64/(\S+\.dll) ", files):
+                        owners[Path(dll).name.lower()] = name
+                    break
+    used = {"nlohmann-json"}
+    inventory = {}
+    for binary in sorted(stage.rglob("*.dll")):
+        name = owners[binary.name.lower()]
+        used.add(name)
+        inventory[binary.relative_to(stage).as_posix()] = dict(package=name, sha256=digest(binary))
+    for name in sorted(used):
+        notices = prefix / "share/licenses" / ("json" if name == "nlohmann-json" else name)
+        if notices.is_dir():
+            shutil.copytree(notices, stage / "licenses" / name)
+    with (stage / "licenses/FFmpeg.txt").open("wb") as ffmpeg_notice:
+        subprocess.run([prefix / "bin/ffmpeg.exe", "-hide_banner", "-L"], check=True,
+                       stdout=ffmpeg_notice)
+    manifest = dict(packages={key: packages[key] for key in sorted(used)}, dlls=inventory)
+    (stage / "dependencies.json").write_text(json.dumps(manifest, indent=2))
+    print("Runtime DLLs", len(inventory), flush=True)
+
+
+def installer():
+    with (logs / "uninstall.nsh").open("w", encoding="utf-8-sig") as stream:
+        for file in sorted(stage.rglob("*"), reverse=True):
+            operation = "RMDir" if file.is_dir() else "Delete"
+            relative = str(file.relative_to(stage)).replace("$", "$$")
+            print(f'{operation} "$INSTDIR\\{relative}"', file=stream)
+    target = build / f"Glyphfall-{version}-x64-Setup.exe"
+    subprocess.run([prefix / "bin/makensis.exe", "-V2", f"-DStage={stage}", f"-DVersion={version}",
+                    f"-DOutput={target}", f"-DUninstallList={logs / 'uninstall.nsh'}",
+                    root / "packaging/glyphfall.nsi"], check=True)
+    print(target, digest(target))
+
+
+if __name__ == "__main__":
+    stage = Path(tempfile.mkdtemp(prefix="stage-", dir=logs))
+    print("Stage", stage, flush=True)
+    deploy()
+    deploy_imports()
+    inventory()
+    installer()
