@@ -1,43 +1,48 @@
 # Glyphfall
 
-**ASCII live wallpaper for Linux and Windows x64.** The old wallpaper falls away in colored letters. The next image appears in large glyphs, then sharpens into detail. Use a photo or a silent, looping video.
+Turn a photo or a looping video into an ASCII wallpaper for **Windows and Linux**. The old image falls away in colored letters. The next one starts with large characters that sharpen into fine detail.
 
-| Coarse stage | Settled detail |
-| :---: | :---: |
-| ![Large colored ASCII characters forming a red fish during the Fall transition](docs/assets/fall-coarse.png) | ![Smaller, denser ASCII characters in the settled red fish wallpaper](docs/assets/fall-settled.png) |
+**[Download Glyphfall for Windows x64](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** · [Windows setup](#windows-x64) · [Linux setup](#linux-desktop-support) · [Picker guide](#shared-picker-workflow)
 
-*Two frames rendered by Glyphfall from the bundled samples at 1.45 s and 2.80 s.*
-
-Glyphfall is a native C++ app with a command-line interface and an optional Qt Quick picker. It renders with OpenGL and decodes video with FFmpeg. A settled still stops redrawing; videos follow the source timing up to the selected FPS cap.
-
-## What works today
-
-| | Status |
-| --- | --- |
-| **Wayland** | Needs `zwlr_layer_shell_v1`. Tested on Arch with Niri and in isolated KWin sessions. Existing wallpaper layers may cover it. Other desktop setups are not confirmed. |
-| **X11** | Experimental. Tested in isolated Xwayland, not on a full Xorg desktop. |
-| **GNOME Wayland** | Requires a compatible layer-shell compositor. |
-| **Windows** | Experimental primary-display host. Tested with Explorer on Windows 11 build 26300.10075. Windows 10 22H2 validation is open. |
-| **Install** | Build from source on Linux or Windows. Desktop OpenGL 4.3 is required. |
+[Release notes and checksum](https://github.com/tetsuyakaito/glyphwall/releases/tag/v1.0.2)
 
 ## Windows x64
 
-No Windows installer is published with this branch. If you build the unsigned setup locally,
-run it to install in `%LOCALAPPDATA%\Programs\Glyphfall`. Open **Glyphfall** from Start. Select an image or video, optionally
-preview it, then choose **Apply wallpaper**. The daemon starts on demand. Only the primary display
-is targeted. Explorer's desktop layout is undocumented and may change with Windows updates.
+Glyphfall runs behind the icons on your main monitor. This preview was tested on Windows 11 x64 (build 26300.10075). Windows 10 22H2 x64 still needs testing. Your graphics driver must support desktop OpenGL 4.3.
 
-Use **Stop wallpaper** in the picker to bring back your normal background while leaving
-the picker open. To close everything, press the Windows key, type **Exit Glyphfall** and
-press Enter. If the tray is inaccessible, press Win+R and run
-`"%LOCALAPPDATA%\Programs\Glyphfall\glyphfall-gui.exe" --shutdown`.
+### Install and choose your first wallpaper
 
-Minimize to the tray or close the picker to leave the active wallpaper running. The tray opens the
-picker and provides Previous, Next, Pause, Resume and Exit. Select **Start at Windows sign-in** in
-Settings to restore the last applied selection, settings, playlist and manual pause on login.
-It defaults to off. Disable it in the same drawer. Running setup again closes this installation's
-processes and replaces the payload. Remove Glyphfall through Windows Installed Apps. The uninstaller
-keeps settings unless you explicitly select personal data removal.
+1. **[Download the Windows installer](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** (66 MB). If you use the release page, pick the **Setup.exe** file under **Assets**.
+2. Open **Glyphfall-1.0.2-x64-Setup.exe** from Downloads. Click **Install**, then **Close**. Setup includes the required libraries and installs for your Windows account.
+3. Press the **Windows key**, type **Glyphfall**, and open the app.
+4. Choose **Open File** and select a photo or video. Click **Preview** to see the effect inside the app, or go straight to **Apply wallpaper** to put it on your desktop.
+
+> The installer is unsigned. Windows may show an unknown publisher warning. Check that you downloaded it from the official release and only continue if you trust the file.
+
+**Want a slideshow?** Choose **Browse Folder**, select **Use this folder**, pick a thumbnail and click **Apply wallpaper**. With at least two supported files, Glyphfall changes the wallpaper every two minutes. Change **Shuffle** to **Off** for manual switching.
+
+### Control your wallpaper
+
+| To do this | Use this control |
+| --- | --- |
+| Leave the wallpaper running | Close the picker. To reopen it, use Start or the Glyphfall icon near the clock. |
+| Freeze a video or slideshow | Right-click the tray icon and select **Pause**. Select **Resume** to continue. |
+| Get your normal Windows background back | Click **Stop wallpaper** in the app. |
+| Close everything | Press the Windows key, type **Exit Glyphfall** and press Enter. |
+| Start after signing in | Turn on **Start at Windows sign-in** in **Settings**. This is off by default. |
+| Update | Run the new installer. It closes the previous version and keeps your settings. |
+| Uninstall | Open **Settings → Apps → Installed apps** on Windows 11 or **Apps & features** on Windows 10. Select **Glyphfall → Uninstall**. Settings are kept unless you choose to remove them. |
+
+### If the wallpaper seems stuck
+
+- **Video paused?** Glyphfall pauses by default on battery power or when an app covers the main screen. Check **Settings → Performance** for the reason and change the rule there.
+- **Nothing appears?** Right-click the tray icon and choose **Retry desktop attachment** if available. The wallpaper appears only on your main monitor.
+- **Can't reach the tray?** Press **Win + R**, enter `"%LOCALAPPDATA%\Programs\Glyphfall\glyphfall-gui.exe" --shutdown` and press Enter.
+
+<details>
+<summary>Windows commands, settings files and troubleshooting</summary>
+
+### Windows commands and files
 
 The CLI and picker share the same v1 commands. For example, from PowerShell with a wallpaper active
 
@@ -71,7 +76,12 @@ a condition and action, then use Up to raise priority. The strongest remaining p
 window action wins. Manual pause persists through automatic changes. Battery FPS limits submission
 without changing media speed. Zero keeps the usual cap.
 
+</details>
+
 ### Build and test on Windows
+
+<details>
+<summary>Build from source with CMake and MSYS2</summary>
 
 Use PowerShell 7, native x64 Python 3.14+ and MSYS2 UCRT64 GCC on PATH. The tested compiler is
 GCC 16.2.0-7. The project-local lockfile pins Qt 6.12.1, FFmpeg 9.1, CMake 4.5.2, Ninja, NSIS 3.13
@@ -95,7 +105,17 @@ The CLI build excludes Qt. On a runner without desktop GL use `ctest --preset wi
 For full validation see [Windows acceptance](docs/windows-acceptance.md).
 See [shared effects and controls](docs/architecture.md#add-a-shared-effect-or-control) for the common implementation path. Check the generated
 `dependencies.json` and license files before redistribution. The packaged FFmpeg build reports
-GPL-3.0-or-later. Source distribution, licensing and signing remain release tasks.
+GPL-3.0-or-later. See [Windows dependency sources](packaging/windows-sources.md).
+
+</details>
+
+## Linux desktop support
+
+| Desktop | Status |
+| --- | --- |
+| **Wayland** | Needs `zwlr_layer_shell_v1`. Tested on Arch with Niri and in isolated KWin sessions. Other wallpaper layers may cover Glyphfall. |
+| **X11** | Experimental. Tested in isolated Xwayland. A full Xorg desktop still needs testing. |
+| **GNOME Wayland** | Requires a compatible layer-shell compositor. |
 
 ## Build from source on Arch
 
@@ -135,6 +155,14 @@ The picker remembers your folder and selection in `$XDG_STATE_HOME/glyphfall/pic
 The Linux picker embeds QML and icons. It looks for the matching `glyphfall` beside itself, and both binaries use the compiled source path for `shaders/` and `fonts/`. If you move the source, rebuild or export `GLYPHFALL_ROOT` as the new checkout path. The resizable window uses app ID `glyphfall-gui`. A tiling compositor can match this ID to float the window. Glyphfall leaves compositor settings alone.
 
 ## Shared picker workflow
+
+Windows and Linux share the same renderer and picker. A photo stops redrawing once the transition ends. Videos loop silently at the original playback speed, up to your chosen frame rate.
+
+| Coarse stage | Settled detail |
+| :---: | :---: |
+| ![Large colored ASCII characters forming a red fish](docs/assets/fall-coarse.png) | ![Smaller, denser characters in the settled wallpaper](docs/assets/fall-settled.png) |
+
+*Two frames rendered by Glyphfall from the bundled samples at 1.45 s and 2.80 s.*
 
 1. **Open File** (Ctrl+O) or **Browse Folder** (Ctrl+Shift+O) selects a candidate. Thumbnails show the original media. **Settings** (Ctrl+,) opens the drawer. Escape closes it. With an active wallpaper, rendering edits apply live to the selected output or all outputs. A short delay groups rapid edits. Only the controls you change are sent to the active wallpaper, so changing the FPS cap does not reset its color, detail, or transition. Valid numbers apply as you type. Editing never selects the file you are browsing.
 2. **Apply wallpaper** works immediately after choosing a readable file. **Preview** is optional. It renders locally, holds a still or plays three seconds of video after the transition, then freezes. Cancel stops the preview. Replay runs a completed preview again. An old preview is labeled stale when the selection changes.
@@ -232,3 +260,7 @@ For isolated desktop testing with KWin, D-Bus and Xwayland available, run `tests
 - See the [control protocol](control/README.md), [rendering notes](docs/architecture.md), [visual checklist](visual/README.md), [benchmarks](docs/benchmarks.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 </details>
+
+## License
+
+Glyphfall code is licensed under [GPL-3.0-or-later](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and [Windows dependency sources](packaging/windows-sources.md).
