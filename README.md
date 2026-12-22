@@ -1,5 +1,7 @@
 # Glyphfall
 
+[![Build and tests](https://github.com/tetsuyakaito/glyphwall/actions/workflows/build.yml/badge.svg?branch=main&event=push)](https://github.com/tetsuyakaito/glyphwall/actions/workflows/build.yml?query=branch%3Amain+event%3Apush)
+
 Turn a photo or a looping video into an ASCII wallpaper for **Windows and Linux**. The old image falls away in colored letters. The next one starts with large characters that sharpen into fine detail.
 
 **[Download the Windows 11 x64 preview](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** (unsigned, primary monitor only) · [Windows quickstart](#windows-x64) · [Linux quickstart](#linux-quickstart) · [Picker guide](#shared-picker-workflow)
