@@ -21,7 +21,8 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git cmake ninja pkgconf wayland libglvnd libepoxy freetype2 ffmpeg libpng nlohmann-json libx11 libxext libxfixes libxrandr mesa python python-pillow
           if [ "${{ matrix.gui }}" = ON ]; then
-            pacman -S --noconfirm --needed qt6-base qt6-declarative qt6-svg
+            # Offscreen Qt Quick Controls still lay out text; base-devel has no fonts.
+            pacman -S --noconfirm --needed qt6-base qt6-declarative qt6-svg ttf-dejavu
           fi
       - uses: actions/checkout@v4
       - name: Build and test
