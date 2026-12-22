@@ -36,6 +36,14 @@ class PickerWindow : public QObject {
             QVERIFY(QRect(QPoint(), w->size()).contains(point));
             QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, point);
         };
+        auto dragToRight = [w](QQuickItem* slider) {
+            const auto y = slider->height() / 2;
+            const auto start = slider->mapToScene(QPointF(slider->width() / 2, y)).toPoint();
+            const auto end = slider->mapToScene(QPointF(slider->width() - 2, y)).toPoint();
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, start);
+            QTest::mouseMove(w, end, 10);
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, end);
+        };
         QTemporaryDir root;
         QVERIFY(root.isValid());
         QVERIFY(QDir().mkdir(root.filePath("Vacation")));
@@ -87,10 +95,15 @@ class PickerWindow : public QObject {
         QVERIFY(duration);
         QTest::qWait(100);
         click(duration);
+        auto durationEditor = duration->property("contentItem").value<QQuickItem*>();
+        QVERIFY(durationEditor);
+        durationEditor->forceActiveFocus();
+        QVERIFY(durationEditor->hasActiveFocus());
         QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
         for (auto digit : {Qt::Key_4, Qt::Key_3, Qt::Key_2, Qt::Key_1})
             QTest::keyClick(w, digit);
-        QCOMPARE(picker.settings()["duration-ms"].toInt(), 4321);
+        QTest::keyClick(w, Qt::Key_Return);
+        QTRY_COMPARE(picker.settings()["duration-ms"].toInt(), 4321);
         auto cap = w->findChild<QQuickItem*>("maxCols");
         QVERIFY(cap && cap->isVisible());
         QCOMPARE(cap->property("value").toInt(), 200);
@@ -99,6 +112,20 @@ class PickerWindow : public QObject {
         for (auto digit : {Qt::Key_1, Qt::Key_4, Qt::Key_9})
             QTest::keyClick(w, digit);
         QCOMPARE(picker.settings()["max-cols"].toInt(), 149);
+        auto mouseRipple = w->findChild<QQuickItem*>("mouseRipple");
+        auto radius = w->findChild<QQuickItem*>("rippleRadius");
+        auto strength = w->findChild<QQuickItem*>("rippleStrength");
+        QVERIFY(mouseRipple && radius && strength);
+        QCOMPARE(picker.settings()["mouse-ripple"].toBool(), false);
+        QCOMPARE(picker.settings()["ripple-radius"].toDouble(), 0.14);
+        QCOMPARE(picker.settings()["ripple-strength"].toDouble(), 0.035);
+        click(mouseRipple);
+        QTRY_COMPARE(picker.settings()["mouse-ripple"].toBool(), true);
+        QVERIFY(radius->isEnabled() && strength->isEnabled());
+        dragToRight(radius);
+        QTRY_COMPARE(picker.settings()["ripple-radius"].toDouble(), 0.45);
+        dragToRight(strength);
+        QTRY_COMPARE(picker.settings()["ripple-strength"].toDouble(), 0.12);
         click(settings);
         QTRY_COMPARE(picker.settings()["duration-ms"].toInt(), 4321);
         QCOMPARE(picker.settings()["max-cols"].toInt(), 149);
