@@ -43,7 +43,7 @@ cmake --build build-gui -j6
 ./build-gui/glyphfall-gui examples/media/scarlet.png
 ```
 
-Click **Apply wallpaper** to put the bundled red fish on the desktop, then click **Stop wallpaper** (or **Stop** in a narrow window) to remove it. Closing the picker alone leaves the wallpaper running. Prefer a terminal? [Try your first switch with the CLI](#try-your-first-switch-on-linux).
+Click **Apply wallpaper** to put the bundled red fish on the desktop. Closing the picker leaves the wallpaper running. To stop it, run `./build-gui/glyphfall stop` from the repository root (use a second terminal if the picker is still open). Prefer a terminal? [Try your first switch with the CLI](#try-your-first-switch-on-linux).
 
 ## Windows controls and troubleshooting
 
