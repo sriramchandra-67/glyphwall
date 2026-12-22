@@ -61,6 +61,14 @@ ApplicationWindow {
             Label { text: "Glyphfall"; font.pixelSize: 18; font.weight: Font.DemiBold }
             Item { Layout.fillWidth: true }
             ActionButton {
+                objectName: "stopWallpaper"
+                text: app.width < 750 ? "Stop" : "Stop wallpaper"
+                visible: Qt.platform.os === "windows" && picker.online
+                enabled: app.connected
+                hint: "Restore your Windows background and stop playback"
+                onClicked: picker.playback("stop")
+            }
+            ActionButton {
                 objectName: "openFile"
                 text: "Open File"
                 symbol: "file"
@@ -188,7 +196,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredHeight: 23
-                text: [picker.reference, picker.note, picker.target ? "" : "Other displays adapt independently"]
+                text: [picker.reference, picker.note, picker.target || Qt.platform.os === "windows" ? "" : "Other displays adapt independently"]
                       .filter(Boolean).join("   ·   ")
             }
             Sources {
@@ -342,7 +350,7 @@ ApplicationWindow {
                 symbol: "apply"
                 primary: true
                 enabled: picker.canApply && !picker.busy
-                hint: picker.canApply ? "Apply the selected file to " + (picker.target || "all outputs")
+                hint: picker.canApply ? "Apply the selected file to " + (picker.target || (Qt.platform.os === "windows" ? "primary display" : "all outputs"))
                                       : "Choose a readable file and an available output."
                 onClicked: picker.apply(!!library.folder)
             }

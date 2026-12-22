@@ -1,5 +1,5 @@
 #pragma once
-#include <glyphfall/core.hpp>
+#include <glyphfall/scene.hpp>
 namespace gf {
 struct Output {
     std::string name;
@@ -19,8 +19,19 @@ class Desktop {
     std::vector<Output> outputs() const; // configured, ready if can draw
     void
     begin(const std::string& name); // lazy create selected native window as needed, bind default FBO
-    void present(const std::string& name); // swap, request callback
+    void present(const std::string& name); // publish the submitted frame, request callback
+#ifdef _WIN32
+    void submit(const Target& frame);
+    bool visible() const;
+    std::string hostError() const;
+    void retry();
+    void hide();
+    uint64_t generation() const;
+    void dispatch(intptr_t controlFd, int timeoutMs);
+#else
+    void submit(const Target& frame) { frame.present(); }
     void dispatch(int controlFd,
                   int timeoutMs); // poll native + control, return on either or timeout (-1 allowed)
+#endif
 };
 } // namespace gf

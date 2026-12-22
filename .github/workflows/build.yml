@@ -1,0 +1,74 @@
+name: Shared engine builds
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        gui: ["OFF", "ON"]
+    steps:
+      - name: Install Linux runner dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja pkgconf wayland libglvnd libepoxy freetype2 ffmpeg libpng nlohmann-json libx11 libxext libxfixes libxrandr mesa python python-pillow
+          if [ "${{ matrix.gui }}" = ON ]; then
+            pacman -S --noconfirm --needed qt6-base qt6-declarative qt6-svg
+          fi
+      - uses: actions/checkout@v4
+      - name: Build and test
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          EGL_PLATFORM: surfaceless
+        run: |
+          cmake --preset release -DGLYPHFALL_BUILD_GUI=${{ matrix.gui }}
+          cmake --build --preset release
+          ctest --preset release -LE gpu
+          if [ "${{ matrix.gui }}" = ON ]; then
+            ctest --preset release -L gpu
+          else
+            python visual/fixtures.py build/fixtures
+            bash media/tests/run.sh build/fixtures
+            python tests/integration/check.py build/glyphfall build/fixtures build/qa
+          fi
+          echo 'Software rendering only. Real desktop and hardware validation remain manual.' >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: msys2/setup-msys2@v2
+        id: msys
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - uses: actions/cache@v4
+        with:
+          path: build-deps/*.pkg.tar.zst
+          key: ucrt64-${{ hashFiles('packaging/ucrt64.json') }}
+      - name: Extract pinned dependencies
+        run: |
+          python -m pip install --target build-deps/python Pillow==13.0.0 pefile==2024.8.26 psutil==7.2.2
+          python packaging/deps.py
+      - name: Build and test CLI and picker
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $gcc = '${{ steps.msys.outputs.msys2-location }}\ucrt64\bin'
+          . ./packaging/env.ps1
+          $env:Path = "$prefix\bin;$gcc;$env:Path"
+          foreach ($preset in 'windows-cli','windows') {
+            cmake --preset $preset -DGLYPHFALL_DIAGNOSTICS=OFF
+            cmake --build --preset $preset
+            ctest --preset $preset -LE gpu
+          }
+          & $nativePython visual/fixtures.py build-windows/fixtures
+          & $nativePython media/tests/windows.py build-windows/decode.exe build-windows/fixtures
+          'WGL, interactive Explorer, sign-in and installer lifecycle require dedicated Windows hosts.' >> $env:GITHUB_STEP_SUMMARY

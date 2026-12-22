@@ -22,7 +22,7 @@ class Stream {
     std::unique_ptr<Impl> p;
 
   public:
-    explicit Stream(const Path&);
+    explicit Stream(const Path&, double start = 0);
     ~Stream();
     Picture at(double seconds);
     std::string error() const;

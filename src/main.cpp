@@ -2,13 +2,30 @@
 #include <iostream>
 #include <algorithm>
 using namespace gf;
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     try {
-        Args args(argv + 1, argv + argc);
+        Args args;
+        for (int i = 1; i < argc; ++i) {
+#ifdef _WIN32
+            auto bytes = Path(argv[i]).u8string();
+            args.emplace_back(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+#else
+            args.emplace_back(argv[i]);
+#endif
+        }
         if (args.empty() || std::find(args.begin(), args.end(), "--help") != args.end()) {
-            std::cout << R"(glyphfall • live ASCII backgrounds
-  glyphfall daemon [--backend auto|wayland|x11] [settings]
-  glyphfall set FILE [--interval-minutes N] [settings] [--output NAME] [--replay]
+            std::cout << "glyphfall • live ASCII backgrounds\n";
+#ifdef _WIN32
+            std::cout << "  glyphfall daemon [--backend auto|windows] [--restore] [settings]\n"
+                         "  glyphfall retry  (reattach primary display)\n";
+#else
+            std::cout << "  glyphfall daemon [--backend auto|wayland|x11] [settings]\n";
+#endif
+            std::cout << R"(  glyphfall set FILE [--interval-minutes N] [settings] [--output NAME] [--replay]
   glyphfall adjust [settings] [--output NAME]
   glyphfall playlist DIRECTORY [--interval-minutes N] [settings] [--output NAME]
   glyphfall rotation --interval-minutes N  (0 disables automatic changes)
@@ -33,14 +50,7 @@ Use absolute or relative local paths. Quote paths containing spaces.
             return 0;
         }
         Options o(args);
-        Path root = GF_ROOT;
-        std::error_code ec;
-        auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-        if (!ec && exe.parent_path().filename() == "bin" &&
-            std::filesystem::exists(exe.parent_path().parent_path() / "shaders/ascii/analyze.comp"))
-            root = exe.parent_path().parent_path();
-        if (auto custom = getenv("GLYPHFALL_ROOT"))
-            root = custom;
+        auto root = resourceRoot();
         if (o.command == "capture")
             return capture(o, root);
         if (o.command == "daemon")

@@ -47,14 +47,14 @@ Scan scanFolder(QString folder, Cancel cancel, bool browse) {
     try {
         // Match Playlist::open's case-insensitive filter and native path order.
         std::vector<gf::Path> sorted;
-        for (const auto& entry : std::filesystem::directory_iterator(folder.toStdString())) {
+        for (const auto& entry : std::filesystem::directory_iterator(gf::pathFromUtf8(folder.toStdString()))) {
             if (*cancel)
                 return {};
-            auto ext = QString::fromStdString(entry.path().extension().string()).toLower();
+            auto ext = QString::fromStdString(gf::utf8(entry.path().extension())).toLower();
             std::error_code ec;
             if (browse && entry.is_directory(ec)) {
-                if (!entry.path().filename().string().starts_with('.'))
-                    result.folders.append(QString::fromStdString(entry.path().string()));
+                if (!gf::utf8(entry.path().filename()).starts_with('.'))
+                    result.folders.append(QString::fromStdString(gf::utf8(entry.path())));
                 continue;
             }
             if ((isVideo(ext) || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") &&
@@ -66,7 +66,7 @@ Scan scanFolder(QString folder, Cancel cancel, bool browse) {
         for (auto& file : sorted) {
             if (*cancel)
                 return {};
-            result.files.append(QString::fromStdString(file.string()));
+            result.files.append(QString::fromStdString(gf::utf8(file)));
         }
     } catch (const std::exception&) {
         result.error = "Cannot read this folder. Check its location and permissions.";
@@ -76,7 +76,7 @@ Scan scanFolder(QString folder, Cancel cancel, bool browse) {
 
 QImage makeThumbnail(QString path) {
     try {
-        auto frame = gf::Decoder(path.toStdString()).at(0);
+        auto frame = gf::Decoder(gf::pathFromUtf8(path.toStdString())).at(0);
         QImage pixels(frame->rgba.data(), frame->w, frame->h, QImage::Format_RGBA8888);
         // Center crop before scaling, including non-square pixels. Never allocate
         // an intermediate proportional to an untrusted aspect ratio.

@@ -14,7 +14,14 @@
 #include <QDeadlineTimer>
 #include <optional>
 #include <set>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+namespace gf {
+void saveDefaultsWindows(const QString&, const QByteArray&);
+}
+#else
 #include <sys/stat.h>
+#endif
 
 namespace {
 using namespace gf;
@@ -23,7 +30,7 @@ QString str(const std::string& s) {
     return QString::fromStdString(s);
 }
 QString configFile() {
-    return str(xdgPath(false).string());
+    return str(utf8(xdgPath(false)));
 }
 
 Json readConfig() {
@@ -54,21 +61,46 @@ struct Revision {
     bool operator==(const Revision&) const = default;
 };
 std::optional<Revision> revision(const QString& name) {
+#ifdef Q_OS_WIN
+    if (name.isEmpty() || !QFileInfo(name).isFile())
+        return {};
+    HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(name.utf16()), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return {};
+    BY_HANDLE_FILE_INFORMATION id{};
+    FILE_BASIC_INFO times{};
+    bool valid = GetFileInformationByHandle(file, &id) &&
+                 GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof times);
+    CloseHandle(file);
+    if (!valid)
+        return {};
+    return Revision{id.dwVolumeSerialNumber, (quint64(id.nFileIndexHigh) << 32) | id.nFileIndexLow,
+                    (qint64(id.nFileSizeHigh) << 32) | id.nFileSizeLow,
+                    times.LastWriteTime.QuadPart, 0, times.ChangeTime.QuadPart, 0};
+#else
     struct stat st{};
     if (name.isEmpty() || ::stat(QFile::encodeName(name).constData(), &st) != 0 ||
         !S_ISREG(st.st_mode) || !QFileInfo(name).isReadable())
         return {};
     return Revision{st.st_dev,          st.st_ino,         st.st_size,        st.st_mtim.tv_sec,
                     st.st_mtim.tv_nsec, st.st_ctim.tv_sec, st.st_ctim.tv_nsec};
+#endif
 }
 Geometry localOutputs() {
     Geometry result;
+#ifdef Q_OS_WIN
+    if (auto screen = QGuiApplication::primaryScreen())
+        result["Primary display"] = screen->size() * screen->devicePixelRatio();
+#else
     for (auto screen : QGuiApplication::screens()) {
         QString name = screen->name();
         if (name.isEmpty())
             name = "Screen " + QString::number(result.size() + 1);
         result[name] = screen->size() * screen->devicePixelRatio();
     }
+#endif
     if (result.empty())
         result["Fallback"] = QSize(1920, 1080);
     return result;
@@ -125,7 +157,7 @@ struct Controller::Impl {
     std::set<std::string> pendingEdits;
     int minutes = 2, applyMinutes = 2, count = 0;
     bool rotationSupported = false, followNext = false;
-    QString liveNote;
+    QString liveNote, reason, hostError;
     QString path, target, info, note, url;
     Geometry screens = localOutputs();
     QMap<QString, Json> live;
@@ -240,7 +272,13 @@ struct Controller::Impl {
                 }
                 canOverride = r.data.value("explicit_overrides", false);
                 liveSupported = r.data.value("live_settings", false);
-                isPaused = r.data.value("paused", false);
+                isPaused = r.data.value("manual_paused", r.data.value("paused", false));
+                reason = str(r.data.value("reason", std::string{}));
+                hostError = str(r.data.value("host_error", std::string{}));
+                if (r.data.value("unloaded", false))
+                    hostError = "Stopped · Windows background visible";
+                else if (r.data.contains("visible") && !r.data.value("visible", false) && hostError.isEmpty())
+                    hostError = "Waiting for desktop surface";
                 rotationSupported = r.data.contains("interval_minutes");
                 nextCount =
                     r.data.value("playlist_active", true) ? r.data.value("playlist_count", 0) : 0;
@@ -336,7 +374,7 @@ struct Controller::Impl {
         busy = true;
         bool applying = args.front() == "set";
         bool navigate = args.front() == "next" || args.front() == "prev" || args.front() == "playlist";
-        if (applying || args.front() == "playlist" || args.front() == "next" || args.front() == "prev")
+        if (applying || navigate || args.front() == "stop")
             cancelEdit();
         message(applying ? "Applying…" : "Waiting for daemon…");
         transmit(std::move(args), [this, applying, navigate, selected = path](Reply reply) {
@@ -377,10 +415,13 @@ struct Controller::Impl {
                 return;
             }
             if (r.absent && !started) {
-                // Only ENOENT after successful runtime-directory validation is
-                // evidence of absence. Never delete a stale or inaccessible socket.
+                // Only a verified missing endpoint permits automatic startup.
+#ifdef Q_OS_WIN
+                if (!gf::startDaemon(false)) {
+#else
                 if (!QProcess::startDetached(QCoreApplication::applicationDirPath() + "/glyphfall",
                                              {"daemon"})) {
+#endif
                     finish("Cannot start the matching glyphfall binary beside this picker.", true);
                     return;
                 }
@@ -437,11 +478,16 @@ QString Controller::source() const {
 QString Controller::sourceName() const {
     return QFileInfo(d->path).fileName();
 }
+QString Controller::performanceReason() const {
+    return d->connected ? d->reason : QString{};
+}
 QString Controller::liveStatus() const {
     if (!d->connected)
         return "Offline · Edit before preview";
     if (!d->hasWallpaper())
         return "No active wallpaper";
+    if (!d->hostError.isEmpty())
+        return d->hostError;
     if (!d->liveSupported)
         return "Restart daemon for live edits";
     if (!d->liveNote.isEmpty())
@@ -585,10 +631,14 @@ void Controller::saveDefaults() {
         config.update(gf::serializeSettings(d->options));
         if (!d->options.cols)
             config.erase("cols");
-        QSaveFile f(file);
         auto bytes = QByteArray::fromStdString(config.dump(2) + "\n");
+#ifdef Q_OS_WIN
+        gf::saveDefaultsWindows(file, bytes);
+#else
+        QSaveFile f(file);
         if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size() || !f.commit())
             throw std::runtime_error(f.errorString().toStdString());
+#endif
         d->message("Defaults saved for future starts.");
     } catch (const std::exception& e) {
         d->message("Cannot save defaults: " + QString::fromUtf8(e.what()), true);
@@ -615,14 +665,14 @@ void Controller::preview() {
     d->ticket = std::make_shared<const Selection>(d->path, d->target, *file, screens, d->options);
     PreviewRequest r;
     r.id = ++d->serial;
-    r.root = qEnvironmentVariable("GLYPHFALL_ROOT", GF_ROOT).toStdString();
-    r.source = d->path.toStdString();
+    r.root = resourceRoot();
+    r.source = pathFromUtf8(d->path.toStdString());
     r.settings = d->options;
     auto size = screens.first();
     r.size = {size.width(), size.height()};
     auto it = d->live.constFind(d->name());
     if (it != d->live.constEnd()) {
-        r.outgoing = it->value("source", std::string{});
+        r.outgoing = pathFromUtf8(it->value("source", std::string{}));
         r.oldTime = it->value("pts", 0.);
         try {
             if (it->contains("settings"))
@@ -678,7 +728,7 @@ void Controller::setIntervalMinutes(int minutes) {
     }
 }
 void Controller::playback(QString command) {
-    if (!online() || busy() || !QStringList{"next", "prev", "pause", "resume"}.contains(command))
+    if (!online() || busy() || !QStringList{"next", "prev", "pause", "resume", "stop"}.contains(command))
         return;
     d->sendCommand({command.toStdString()});
 }

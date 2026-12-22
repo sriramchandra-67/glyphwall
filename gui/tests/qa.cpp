@@ -4,7 +4,13 @@
 #include <glyphfall/control.hpp>
 #include <QGuiApplication>
 #include <QScreen>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <QWinEventNotifier>
+#include <QProcess>
+#else
 #include <QSocketNotifier>
+#endif
 #include <QtTest>
 
 namespace {
@@ -21,7 +27,11 @@ bool writeFile(const QString& file, const QByteArray& contents) {
 // Tests decide when the listener and its outputs appear, and can withhold replies.
 struct Recorder {
     gf::Socket socket;
+#ifdef Q_OS_WIN
+    QWinEventNotifier ready{reinterpret_cast<void*>(socket.fd)};
+#else
     QSocketNotifier ready{socket.fd, QSocketNotifier::Read};
+#endif
     gf::Json outputs, failure;
     std::string playlist;
     int statuses = 0, playlistCount = 0, minutes = 0;
@@ -30,14 +40,18 @@ struct Recorder {
     std::vector<gf::Options> commands;
     Recorder() {
         auto screen = QGuiApplication::primaryScreen();
+#ifdef Q_OS_WIN
+        auto name = QString("Primary display");
+#else
         auto name = screen->name().isEmpty() ? QString("Screen 1") : screen->name();
+#endif
         auto size = screen->size() * screen->devicePixelRatio();
         outputs = {{{"output", name.toStdString()},
                     {"size", {size.width(), size.height()}},
                     {"source", ""},
                     {"pts", 0},
                     {"id", 0}}};
-        QObject::connect(&ready, &QSocketNotifier::activated, [&] {
+        QObject::connect(&ready, &decltype(ready)::activated, [&] {
             socket.acceptOne([&](gf::Client client, gf::Options o) {
                 if (o.command == "status") {
                     ++statuses;
@@ -72,8 +86,12 @@ struct Recorder {
 class PickerTest : public QObject {
     Q_OBJECT
     const QString folder = QDir::current().filePath("photos '雪'");
+#ifdef Q_OS_WIN
+    const QString file = folder + "/a 'two' $name; 夏.png";
+#else
     const QString file = folder + "/a \"two\" $name; 夏.png";
-    const QString config = QString::fromStdString(gf::xdgPath(false).string());
+#endif
+    const QString config = QString::fromStdString(gf::utf8(gf::xdgPath(false)));
     const QString starts = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/starts";
 
     void prepare(Controller& picker) {
@@ -85,10 +103,15 @@ class PickerTest : public QObject {
   private slots:
     void initTestCase() {
         QCOMPARE(QGuiApplication::platformName(), "offscreen");
+#ifdef Q_OS_WIN
+        QCOMPARE(QCoreApplication::applicationDirPath(), qEnvironmentVariable("GF_TEST_HOME"));
+        QVERIFY(QFile::exists(QDir::current().filePath("glyphfall.exe")));
+#else
         QCOMPARE(QCoreApplication::applicationDirPath(), QDir::homePath());
         QCOMPARE(qEnvironmentVariable("XDG_RUNTIME_DIR"), QDir::homePath() + "/run");
         QCOMPARE(qEnvironmentVariable("XDG_CONFIG_HOME"), QDir::homePath() + "/config");
         QVERIFY(readFile(QDir::homePath() + "/glyphfall").contains("$XDG_RUNTIME_DIR/starts"));
+#endif
         QVERIFY(QDir().mkpath(folder));
     }
     void init() {
@@ -99,7 +122,7 @@ class PickerTest : public QObject {
         QVERIFY(image.save(file));
     }
     void restoreFolderBeforeActivePlaylist() {
-        const auto state = QString::fromStdString(gf::xdgPath(true).string());
+        const auto state = QString::fromStdString(gf::utf8(gf::xdgPath(true)));
         const auto history = QFileInfo(state).dir().filePath("picker.json");
         QTemporaryDir playing;
         QVERIFY(playing.isValid());
@@ -347,7 +370,7 @@ class PickerTest : public QObject {
         QTRY_VERIFY(picker.online());
         picker.choose(file);
         picker.edit("seed", 17);
-        for (auto cmd : {"playlist", "next", "prev", "pause", "resume"}) {
+        for (auto cmd : {"playlist", "next", "prev", "pause", "resume", "stop"}) {
             auto count = daemon.commands.size();
             int before = daemon.statuses;
             if (QString(cmd) == "playlist")
@@ -434,12 +457,28 @@ class PickerTest : public QObject {
         picker.edit("cols", 0);
         picker.edit("spaces", false);
         picker.edit("fps", 35);
+#ifdef Q_OS_WIN
+        // Readers must share deletion to allow atomic replacement on Windows.
+        HANDLE original = CreateFileW(reinterpret_cast<const wchar_t*>(config.utf16()), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(original != INVALID_HANDLE_VALUE);
+        auto closeOriginal = qScopeGuard([&] { CloseHandle(original); });
+#else
         QFile original(config);
         QVERIFY(original.open(QFile::ReadOnly));
+#endif
         picker.saveDefaults();
         QTRY_VERIFY(!picker.busy());
         QVERIFY2(!picker.error(), qPrintable(picker.message()));
+#ifdef Q_OS_WIN
+        char bytes[128];
+        DWORD count = 0;
+        QVERIFY(ReadFile(original, bytes, sizeof bytes, &count, nullptr));
+        QCOMPARE(QByteArray(bytes, count), R"({"cols":87,"spaces":true})");
+#else
         QCOMPARE(original.readAll(), R"({"cols":87,"spaces":true})");
+#endif
         auto json = gf::Json::parse(readFile(config).toStdString());
         QVERIFY(!json.contains("cols"));
         auto settings = gf::parseConfig(json);
@@ -465,6 +504,7 @@ class PickerTest : public QObject {
         QTRY_VERIFY(!picker.busy() && picker.error());
         QCOMPARE(readFile(config), text);
         QVERIFY(QFile::setPermissions(config, QFile::ReadOwner | QFile::WriteOwner));
+#ifndef Q_OS_WIN
         QVERIFY(QFile::setPermissions(directory, QFile::ReadOwner | QFile::ExeOwner));
         auto restore = qScopeGuard([&] {
             QFile::setPermissions(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
@@ -473,6 +513,7 @@ class PickerTest : public QObject {
         picker.saveDefaults();
         QTRY_VERIFY(!picker.busy() && picker.error());
         QCOMPARE(readFile(config), text);
+#endif
     }
     void daemonFailures() {
         Recorder daemon;
@@ -629,6 +670,7 @@ class PickerTest : public QObject {
         QCOMPARE(readFile(starts), "daemon\n");
         QVERIFY2(picker.message().contains("time", Qt::CaseInsensitive), qPrintable(picker.message()));
     }
+#ifndef Q_OS_WIN
     void inaccessibleSocket() {
         auto path = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/glyphfall.sock";
         QVERIFY(writeFile(path, "untouched"));
@@ -642,7 +684,41 @@ class PickerTest : public QObject {
         QCOMPARE(readFile(path), "untouched");
         QVERIFY(!QFile::exists(starts));
     }
+#endif
 };
 
+#ifdef Q_OS_WIN
+int main(int argc, char** argv) {
+    QGuiApplication app(argc, argv);
+    if (app.arguments().value(1) == "daemon") {
+        QFile starts(qEnvironmentVariable("GF_TEST_HOME") + "/starts");
+        return starts.open(QIODevice::WriteOnly | QIODevice::Append) &&
+               starts.write("daemon\n") == 7 ? 0 : 1;
+    }
+    if (app.arguments().value(1) == "--isolated") {
+        PickerTest test;
+        return QTest::qExec(&test, QStringList{"gui-qa", "-o", "result.txt,txt"});
+    }
+    // The test and the startup stub share an isolated application directory.
+    QTemporaryDir dir;
+    const auto binary = QCoreApplication::applicationFilePath();
+    if (!dir.isValid() || !QFile::copy(binary, dir.filePath("qa.exe")) ||
+        !QFile::copy(binary, dir.filePath("glyphfall.exe")))
+        return 1;
+    QProcess child;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("GF_TEST_HOME", dir.path());
+    env.insert("XDG_RUNTIME_DIR", dir.path());
+    child.setProcessEnvironment(env);
+    child.setWorkingDirectory(dir.path());
+    child.start(dir.filePath("qa.exe"), {"--isolated"});
+    if (!child.waitForFinished(140000))
+        return 1;
+    auto report = readFile(dir.filePath("result.txt"));
+    fwrite(report.data(), 1, report.size(), stdout);
+    return child.exitStatus() == QProcess::NormalExit ? child.exitCode() : 1;
+}
+#else
 QTEST_MAIN(PickerTest)
+#endif
 #include "qa.moc"

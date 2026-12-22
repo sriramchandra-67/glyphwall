@@ -14,7 +14,13 @@
 #include <random>
 #include <set>
 #include <chrono>
+#include <glyphfall/policy.hpp>
+#ifdef _WIN32
+#include <glyphfall/tray.hpp>
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 namespace gf {
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -30,6 +36,31 @@ double seconds(Time from, Time to) {
 Time after(Time t, double delta) {
     return t + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(delta));
 }
+void writeState(const Path& file, const Json& data) {
+    fs::create_directories(file.parent_path());
+    auto temp = file;
+#ifdef _WIN32
+    temp += "." + std::to_string(GetCurrentProcessId());
+#else
+    temp += "." + std::to_string(getpid());
+#endif
+    try {
+        std::ofstream out(temp);
+        out.exceptions(std::ios::badbit | std::ios::failbit);
+        out << data.dump() << '\n';
+        out.close();
+#ifdef _WIN32
+        if (!MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            throw std::system_error(GetLastError(), std::system_category(), "Save state");
+#else
+        fs::rename(temp, file);
+#endif
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove(temp, ignored);
+        throw;
+    }
+}
 struct Playback {
     Path path;
     Settings settings;
@@ -41,6 +72,8 @@ struct Screen {
     std::unique_ptr<Scene> scene;
     std::shared_ptr<Playback> source;
     Time due{}, shown{}, transitionOrigin{};
+    Size size;
+    double position = 0;
     uint64_t frames = 0, late = 0;
     double fps = 0, presentMs = 0;
     bool dirty = false;
@@ -105,20 +138,20 @@ struct Playlist {
     }
     void open(Path dir) {
         if (!fs::is_directory(dir))
-            throw std::runtime_error("Expected wallpaper directory: " + dir.string());
+            throw std::runtime_error("Expected wallpaper directory: " + utf8(dir));
         directory = fs::canonical(dir);
         files.clear();
         const std::set<std::string> supported = {".png", ".jpg", ".jpeg", ".webp",
                                                  ".mp4", ".mkv", ".webm"};
         for (auto& entry : fs::directory_iterator(directory)) {
-            auto ext = entry.path().extension().string();
+            auto ext = utf8(entry.path().extension());
             std::transform(ext.begin(), ext.end(), ext.begin(),
                            [](unsigned char c) { return std::tolower(c); });
             if (supported.contains(ext) && entry.is_regular_file())
                 files.push_back(entry.path());
         }
         if (files.empty())
-            throw std::runtime_error("No supported files in " + directory.string());
+            throw std::runtime_error("No supported files in " + utf8(directory));
         std::sort(files.begin(), files.end());
         index = 0;
     }
@@ -128,21 +161,13 @@ struct Playlist {
             return;
         Json data;
         state >> data;
-        open(data.at("directory").get<std::string>());
-        auto i = std::find(files.begin(), files.end(), Path(data.at("selected").get<std::string>()));
+        open(pathFromUtf8(data.at("directory").get<std::string>()));
+        auto i = std::find(files.begin(), files.end(), pathFromUtf8(data.at("selected").get<std::string>()));
         if (i != files.end())
             index = i - files.begin();
     }
     void save() const {
-        auto f = xdgPath(true);
-        fs::create_directories(f.parent_path());
-        auto temp = f.string() + "." + std::to_string(getpid());
-        std::ofstream out(temp);
-        out.exceptions(std::ios::badbit | std::ios::failbit);
-        out << Json{{"directory", directory.string()}, {"selected", files.at(index).string()}}.dump()
-            << '\n';
-        out.close();
-        fs::rename(temp, f);
+        writeState(xdgPath(true), {{"directory", utf8(directory)}, {"selected", utf8(files.at(index))}});
     }
 };
 struct Request {
@@ -163,7 +188,16 @@ class Engine {
     std::string lastError;
     Playlist playlist;
     uint64_t request = 0;
-    bool paused = false;
+    bool paused = false, manual = false;
+    Decision decision;
+#ifdef _WIN32
+    PowerMonitor monitor;
+    uint64_t generation = 0;
+    std::unique_ptr<Tray> tray;
+    Time trayDue{};
+    bool restoring = false;
+    Time retryAt{};
+#endif
     Time frozen{}, rotateAt{};
     size_t failedSteps = 0;
     std::unique_ptr<Playlist> retry;
@@ -210,20 +244,20 @@ class Engine {
     Json status() {
         Json states = Json::array();
         for (auto& [name, s] : screens) {
-            auto& stage = s.scene->state;
+            auto stage = s.scene ? s.scene->state : Stage{};
             Json item = {
                 {"output", name},
-                {"size", {s.scene->size.w, s.scene->size.h}},
-                {"source", s.source ? s.source->path.string() : ""},
-                {"phase", s.source ? stage.phase : "empty"},
+                {"size", {s.size.w, s.size.h}},
+                {"source", s.source ? utf8(s.source->path) : ""},
+                {"phase", !s.source ? "empty" : s.scene ? stage.phase : "stopped"},
                 {"width",
                  int(std::round(std::pow(stage.a, 1. - stage.mix) * std::pow(stage.b, stage.mix)))},
                 {"fps",
-                 !s.source || paused || (s.source->stream->still() && stage.t >= 2.8) ? 0 : s.fps},
+                 !s.source || !s.source->stream || paused || (s.source->stream->still() && stage.t >= 2.8) ? 0 : s.fps},
                 {"frames", s.frames},
                 {"missed_intervals", s.late},
                 {"present_ms", s.presentMs},
-                {"pts", s.picture ? s.picture->pts : 0},
+                {"pts", s.picture ? s.picture->pts : s.position},
                 {"id", s.source ? s.source->id : 0}};
             if (s.source)
                 item["settings"] = serializeSettings(s.source->settings);
@@ -235,16 +269,127 @@ class Engine {
                 {"backend", display.backend()},
                 {"gpu", (const char*)glGetString(GL_RENDERER)},
                 {"paused", paused},
-                {"pending", pending ? pending->next->path.string() : ""},
+                {"manual_paused", manual},
+                {"reason", decision.reason},
+                {"unloaded", decision.unload},
+                {"fps_cap", decision.fpsCap},
+#ifdef _WIN32
+                {"host_error", display.hostError()},
+                {"visible", display.visible()},
+#endif
+                {"pending", pending ? utf8(pending->next->path) : ""},
                 {"request_id", request},
                 {"last_error", lastError},
-                {"playlist", playlist.directory.string()},
+                {"playlist", utf8(playlist.directory)},
                 {"playlist_count", playlist.files.size()},
                 {"playlist_active", playlist.settings.has_value()},
                 {"playlist_index", playlist.index},
                 {"playlist_output", playlist.output},
                 {"interval_minutes", playlist.minutes}};
     }
+    static Json fileNames(const Playlist& deck) {
+        Json result = Json::array();
+        for (auto& file : deck.files)
+            result.push_back(utf8(file.filename()));
+        return result;
+    }
+    void saveSession() {
+#ifdef _WIN32
+        if (screens.empty() || !screens.begin()->second.source)
+            return;
+        common = screens.begin()->second.source;
+        const auto& play = *common;
+        try {
+            writeState(xdgPath(true).parent_path() / "session.json",
+                       {{"source", utf8(play.path)}, {"settings", serializeSettings(play.settings)},
+                        {"manual", manual}, {"playlist", bool(playlist.settings)},
+                        {"minutes", playlist.minutes}, {"history", playlist.order},
+                        {"position", playlist.position}, {"files", fileNames(playlist)}});
+        } catch (const std::exception& e) {
+            lastError = "Save session: " + std::string(e.what());
+        }
+#endif
+    }
+#ifdef _WIN32
+    void restoreSession() {
+        std::ifstream file(xdgPath(true).parent_path() / "session.json");
+        if (!file)
+            return;
+        auto data = Json::parse(file);
+        auto settings = parseConfig(data.at("settings"));
+        Options options({"set", data.at("source").get<std::string>()});
+        options.values = serializeSettings(settings);
+        if (data.at("playlist").get<bool>())
+            options.values["interval-minutes"] = data.at("minutes").dump();
+        manual = data.at("manual").get<bool>();
+        select(std::make_shared<Peer>(-1), options);
+        pending->next->settings = settings;
+        if (pending->playlist) {
+            auto& deck = *pending->playlist;
+            deck.settings = settings;
+            auto history = data.value("history", std::vector<size_t>{});
+            auto position = data.value("position", size_t(0));
+            if (position < history.size() && history[position] == deck.index &&
+                history.size() <= deck.files.size() * 2 &&
+                std::ranges::all_of(history, [&](size_t i) { return i < deck.files.size(); }) &&
+                data.value("files", Json{}) == fileNames(deck)) {
+                deck.order = std::move(history);
+                deck.position = position;
+            }
+        }
+        restoring = true;
+    }
+    // The Windows host has one output. While unloaded keep only metadata
+    // and the frozen clock. A replacement must still pass prepare() first.
+    bool manageResources() {
+        if (screens.empty())
+            return false;
+        auto& screen = screens.begin()->second;
+        auto play = screen.source;
+        if (!play)
+            return false;
+        if (decision.unload) {
+            if (screen.scene) {
+                // Resume at the last presented sample, including at loop boundaries.
+                screen.position = screen.picture ? screen.picture->pts : 0;
+                screen.scene.reset();
+                screen.picture.reset();
+                display.hide();
+            }
+            play->stream.reset();
+            return true;
+        }
+        if (screen.scene)
+            return false;
+        if (Clock::now() < retryAt)
+            return true;
+        try {
+            if (!play->stream)
+                play->stream = std::make_shared<Stream>(play->path, screen.position);
+            if (auto error = play->stream->error(); !error.empty())
+                throw std::runtime_error(error);
+            auto frame = play->stream->at(screen.position);
+            if (!frame)
+                return true;
+            auto direct = play->settings;
+            direct.effect = Effect::None;
+            auto scene = std::make_unique<Scene>(root, motion, screen.size);
+            scene->handoff(scene->prepare(frame, direct), direct);
+            screen.scene = std::move(scene);
+            screen.picture = frame;
+            screen.dirty = true;
+            screen.due = screen.transitionOrigin = now();
+            play->origin = after(now(), -screen.position);
+            lastError.clear();
+            return false;
+        } catch (const std::exception& e) {
+            lastError = e.what();
+            play->stream.reset();
+            retryAt = Clock::now() + std::chrono::seconds(5);
+            return true;
+        }
+    }
+#endif
     void savePlaylist(std::unique_ptr<Playlist> next) {
         if (!next) {
             // An unrelated single-file command must not be overwritten by an old timer.
@@ -268,6 +413,9 @@ class Engine {
         if (pending->reply)
             pending->reply->reply({{"error", reason}, {"id", pending->next->id}});
         pending.reset();
+#ifdef _WIN32
+        restoring = false;
+#endif
     }
     // Update each active output in place. The video stream and its clock survive
     // edits, even when different outputs share a source or playback is paused.
@@ -301,6 +449,10 @@ class Engine {
                            old.durationMs == options.durationMs && old.startCols == options.startCols &&
                            old.seed == options.seed))
                 options.effect = Effect::None;
+            if (!screen.scene) {
+                changes.push_back({&screen, playback, options, {}});
+                continue;
+            }
             changes.push_back(
                 {&screen, playback, options, screen.scene->prepare(screen.picture, options)});
         }
@@ -309,7 +461,8 @@ class Engine {
         auto stamp = now();
         for (auto& change : changes) {
             auto& s = *change.screen;
-            s.scene->handoff(std::move(change.renderer), change.draw);
+            if (change.renderer)
+                s.scene->handoff(std::move(change.renderer), change.draw);
             s.source = std::move(change.playback);
             s.due = s.transitionOrigin = stamp;
             s.dirty = true;
@@ -331,7 +484,7 @@ class Engine {
         std::unique_ptr<Playlist> chosen;
         Path file;
         if (o.command == "set") {
-            file = o.paths[0];
+            file = pathFromUtf8(o.paths[0]);
             if (o.has("interval-minutes")) {
                 chosen = std::make_unique<Playlist>();
                 chosen->openAt(file);
@@ -344,7 +497,7 @@ class Engine {
                     pending && pending->playlist && pending->reply ? *pending->playlist : playlist);
             if (o.command == "playlist") {
                 *chosen = Playlist{};
-                chosen->open(o.paths[0]);
+                chosen->open(pathFromUtf8(o.paths[0]));
             } else {
                 if (chosen->files.empty())
                     throw std::runtime_error("Apply a file from a folder or start a playlist first.");
@@ -355,7 +508,7 @@ class Engine {
         if (!peer && chosen)
             retry = std::make_unique<Playlist>(*chosen);
         if (!file.is_absolute() || !fs::is_regular_file(file))
-            throw std::runtime_error("No regular local file: " + file.string());
+            throw std::runtime_error("No regular local file: " + utf8(file));
         file = fs::canonical(file);
         auto settings = parseSettings(o.values, step && chosen->settings ? *chosen->settings : defaults);
         if (chosen) {
@@ -389,6 +542,7 @@ class Engine {
             if (output.empty())
                 common = screens.begin()->second.source;
             savePlaylist(std::move(chosen));
+            saveSession();
             if (peer)
                 peer->reply({{"ok", true}, {"id", request}});
             return;
@@ -411,12 +565,23 @@ class Engine {
         // A paused transition would freeze at t=0 on the old wallpaper.
         // Show the selected file immediately and keep the media clock paused.
         auto draw = next->settings;
+#ifdef _WIN32
+        if (restoring)
+            draw.effect = Effect::None;
+#endif
         if (paused)
             draw.effect = Effect::None;
         std::map<std::string, std::unique_ptr<Renderer>> prepared;
         for (auto& [name, s] : screens)
-            if (r.output.empty() || r.output == name)
-                prepared[name] = s.scene->prepare(frame, draw);
+            if (r.output.empty() || r.output == name) {
+                if (s.scene) {
+                    prepared[name] = s.scene->prepare(frame, draw);
+                } else {
+                    auto scene = std::make_unique<Scene>(root, motion, s.size);
+                    prepared[name] = scene->prepare(frame, draw);
+                    s.scene = std::move(scene);
+                }
+            }
         if (prepared.empty())
             throw std::runtime_error("Selected output disappeared");
         next->origin = now();
@@ -432,9 +597,13 @@ class Engine {
             common = next;
         lastError.clear();
         savePlaylist(std::move(r.playlist));
+        saveSession();
         if (r.reply)
             r.reply->reply({{"ok", true}, {"id", next->id}});
         pending.reset();
+#ifdef _WIN32
+        restoring = false;
+#endif
     }
     void updateOutputs(const std::vector<Output>& outputs) {
         std::erase_if(screens, [&](auto& item) {
@@ -443,9 +612,12 @@ class Engine {
         });
         for (auto& o : outputs) {
             auto& s = screens[o.name];
+            s.size = o.size;
+            if (s.source && !s.scene)
+                continue;
             if (s.scene && s.scene->size == o.size)
                 continue;
-            if (!s.scene)
+            if (!s.scene && !s.source)
                 s.source = common;
             s.scene = std::make_unique<Scene>(root, motion, o.size);
             if (s.source) {
@@ -477,6 +649,30 @@ class Engine {
             lastError = e.what();
         }
     }
+    void start(const Options& options) {
+#ifdef _WIN32
+        if (display.backend() != "diagnostic")
+            tray = std::make_unique<Tray>();
+        if (options.has("restore")) {
+            try {
+                updateOutputs(display.outputs());
+                restoreSession();
+            } catch (const std::exception& e) {
+                lastError = "Restore: " + std::string(e.what());
+            }
+        }
+#else
+        (void)options;
+#endif
+    }
+    void applyPolicy() {
+#ifdef _WIN32
+        decision = monitor.evaluate(manual);
+        pause(decision.paused);
+#else
+        pause(manual);
+#endif
+    }
     void command(Client peer, const Options& o) {
         try {
             if (o.command == "status") {
@@ -499,16 +695,20 @@ class Engine {
                 adjust(o);
             else if (o.command == "stop")
                 quit = 1;
-            else if (o.command == "pause")
-                pause(true);
-            else if (o.command == "resume")
-                pause(false);
-            else if (o.command == "toggle")
-                pause(!paused);
-            else {
+#ifdef _WIN32
+            else if (o.command == "retry") {
+                retryAt = {};
+                display.retry();
+            }
+#endif
+            else if (o.command == "pause" || o.command == "resume" || o.command == "toggle") {
+                manual = o.command == "toggle" ? !manual : o.command == "pause";
+                applyPolicy();
+            } else {
                 select(peer, o);
                 return;
             }
+            saveSession();
             peer->reply({{"ok", true}});
         } catch (const std::exception& e) {
             lastError = e.what();
@@ -516,8 +716,24 @@ class Engine {
         }
     }
     int tick() {
+        applyPolicy();
         auto outputs = display.outputs();
         updateOutputs(outputs);
+#ifdef _WIN32
+        if (tray) {
+            if (auto action = tray->takeCommand(); !action.empty())
+                command(std::make_shared<Peer>(-1), Options({action}));
+            if (Clock::now() >= trayDue) {
+                tray->update(status());
+                trayDue = Clock::now() + std::chrono::milliseconds(500);
+            }
+        }
+        if (generation != display.generation()) {
+            generation = display.generation();
+            for (auto& [_, screen] : screens)
+                screen.dirty = true;
+        }
+#endif
         try {
             if (!pending && !paused && playlist.minutes && now() >= rotateAt)
                 select({}, Options({"next"}));
@@ -528,6 +744,13 @@ class Engine {
                 skipBroken();
             cancel(lastError);
         }
+#ifdef _WIN32
+        if (manageResources()) {
+            if (pending || (!decision.unload && Clock::now() >= retryAt))
+                return 4;
+            return 1000;
+        }
+#endif
         int delay = pending ? 4 : 1000;
         if (!paused && playlist.minutes && !pending)
             delay =
@@ -555,6 +778,8 @@ class Engine {
                 }
                 bool update = s.dirty || !done || frame != s.picture;
                 double hz = play.settings.fps;
+                if (decision.fpsCap)
+                    hz = std::min(hz, double(decision.fpsCap));
                 if (done && !s.dirty && stream.fps() > 0)
                     hz = std::min(hz, stream.fps());
                 double period = 1. / hz;
@@ -563,7 +788,7 @@ class Engine {
                     display.begin(o.name);
                     auto animationTime = std::max(0., seconds(s.transitionOrigin, stamp));
                     scene.draw(frame, s.dirty && animationTime < .002 ? 0. : animationTime);
-                    scene.front->present();
+                    display.submit(*scene.front);
                     auto start = Clock::now();
                     display.present(o.name);
                     s.presentMs = seconds(start, Clock::now()) * 1000;
@@ -607,7 +832,7 @@ int daemon(const Options& o, const Path& root) {
         try {
             defaults = parseConfig(config);
         } catch (const std::exception& e) {
-            throw std::runtime_error(file.string() + ": " + e.what());
+            throw std::runtime_error(utf8(file) + ": " + e.what());
         }
     }
     defaults = parseSettings(o.values, defaults);
@@ -617,8 +842,11 @@ int daemon(const Options& o, const Path& root) {
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
     std::cerr << "glyphfall: " << desktop.backend() << " / " << glGetString(GL_RENDERER) << "\n";
+    engine.start(o);
     while (!quit) {
         int timeout = engine.tick();
+        if (quit)
+            break;
         desktop.dispatch(socket.fd, timeout);
         socket.acceptOne([&](Client peer, Options opt) { engine.command(peer, opt); });
     }

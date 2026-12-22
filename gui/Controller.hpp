@@ -8,6 +8,7 @@ class Controller final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString source READ source NOTIFY changed)
     Q_PROPERTY(QString sourceName READ sourceName NOTIFY changed)
+    Q_PROPERTY(QString performanceReason READ performanceReason NOTIFY changed)
     Q_PROPERTY(QString liveStatus READ liveStatus NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString frameUrl READ frameUrl NOTIFY changed)
@@ -36,6 +37,7 @@ class Controller final : public QObject {
     void install(QQmlEngine*);
     QString source() const;
     QString sourceName() const;
+    QString performanceReason() const;
     QString liveStatus() const;
     QString message() const;
     QString frameUrl() const;

@@ -97,14 +97,7 @@ void Socket::acceptOne(const std::function<void(Client, Options)>& dispatch) {
         pollfd p{remote, POLLIN, 0};
         if (poll(&p, 1, 100) <= 0)
             throw std::runtime_error("Control request timed out");
-        auto data = Json::parse(receive(remote));
-        if (data.at("version") != 1)
-            throw std::runtime_error("Unsupported protocol");
-        auto args = data.at("args").get<Args>();
-        Options opt(args);
-        if (opt.command == "capture" || opt.command == "daemon")
-            throw std::runtime_error("Not a client command");
-        dispatch(c, std::move(opt));
+        dispatch(c, controlOptions(Json::parse(receive(remote))));
     } catch (const std::exception& e) {
         c->reply({{"error", e.what()}});
     }
@@ -129,16 +122,7 @@ Json readReply(int fd) {
 int client(const Options& o) {
     auto connection = openControl(false);
     Peer& c = *connection;
-    Args args{o.command};
-    for (auto& [k, v] : o.values.items()) {
-        args.push_back("--" + k);
-        if (k != "json" && k != "mono" && k != "color" && k != "spaces" && k != "no-spaces" &&
-            k != "replay")
-            args.push_back(v.get<std::string>());
-    }
-    for (auto& f : o.paths)
-        args.push_back(std::filesystem::absolute(f).string());
-    c.reply({{"version", 1}, {"args", args}});
+    c.reply({{"version", 1}, {"args", controlArguments(o)}});
     pollfd p{c.fd, POLLIN, 0};
     if (poll(&p, 1, 30000) <= 0)
         throw std::runtime_error("No response in 30 s. Check glyphfall status");

@@ -1,0 +1,3 @@
+#include <winresrc.h>
+1 ICON "glyphfall.ico"
+1 RT_MANIFEST "glyphfall.manifest"

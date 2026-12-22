@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QProcess>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -130,6 +131,22 @@ class PickerWindow : public QObject {
         picker.edit("spaces", false);
         QVERIFY(!blank->isVisible());
         QVERIFY(!QFile::exists(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/starts"));
+#ifdef Q_OS_WIN
+        // An isolated, empty daemon exercises Stop without attaching a wallpaper.
+        QVERIFY(!qEnvironmentVariableIsEmpty("GF_TEST_HOME"));
+        auto stop = w->findChild<QQuickItem*>("stopWallpaper");
+        QVERIFY(stop && !stop->isVisible());
+        QProcess daemon;
+        daemon.start(qEnvironmentVariable("GLYPHFALL_CAPTURE"), {"daemon"});
+        QVERIFY(daemon.waitForStarted());
+        QTRY_VERIFY(stop->isVisible() && stop->isEnabled());
+        click(stop);
+        QTRY_COMPARE(daemon.state(), QProcess::NotRunning);
+        QCOMPARE(daemon.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(daemon.exitCode(), 0);
+        QTRY_VERIFY(!stop->isVisible() && !picker.online());
+        QVERIFY(w->isVisible() && apply->isEnabled());
+#endif
     }
 };
 int main(int argc, char** argv) {

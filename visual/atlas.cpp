@@ -3,6 +3,7 @@
 #include FT_FREETYPE_H
 
 #include <algorithm>
+#include <fstream>
 #include <cmath>
 #include <stdexcept>
 
@@ -49,8 +50,10 @@ Atlas makeAtlas(const Path& font, int w) {
     check(FT_Init_FreeType(&library), "FreeType initialization");
     std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> lib(library, FT_Done_FreeType);
     FT_Face face;
-    if (FT_New_Face(library, font.c_str(), 0, &face))
-        throw std::runtime_error("Cannot open font " + font.string());
+    std::ifstream input(font, std::ios::binary);
+    std::vector<unsigned char> bytes(std::istreambuf_iterator<char>(input), {});
+    if (bytes.empty() || FT_New_Memory_Face(library, bytes.data(), long(bytes.size()), 0, &face))
+        throw std::runtime_error("Cannot open font " + utf8(font));
     std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> owned(face, FT_Done_Face);
     if (!FT_IS_SCALABLE(face) || !FT_IS_FIXED_WIDTH(face))
         throw std::runtime_error("Expected a scalable monospace font");

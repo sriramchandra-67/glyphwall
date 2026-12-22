@@ -21,7 +21,7 @@ struct Scene {
     Settings settings{};
     std::unique_ptr<Renderer> active, retiring;
     std::unique_ptr<Target> front, frozen;
-    Grid last{}, old{};
+    Grid last{}, old{}, first{};
     Stage state{};
     Scene(Path root, Motion& motion, Size size);
     std::unique_ptr<Renderer> prepare(Picture, Settings);

@@ -4,9 +4,18 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 namespace gf {
 using Path = std::filesystem::path;
+inline Path pathFromUtf8(std::string_view text) {
+    return Path(std::u8string(text.begin(), text.end()));
+}
+inline std::string utf8(const Path& path) {
+    auto value = path.generic_u8string();
+    return {reinterpret_cast<const char*>(value.data()), value.size()};
+}
+Path resourceRoot();
 struct Frame {
     int w = 0, h = 0;
     double pts = 0, duration = 0, sar = 1; // seconds, oriented image, display aspect w*sar/h

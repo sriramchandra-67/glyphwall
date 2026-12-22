@@ -1,7 +1,7 @@
 #include "Preview.hpp"
 #include <glyphfall/media.hpp>
 #include <glyphfall/scene.hpp>
-#include <epoxy/egl.h>
+#include <glyphfall/offscreen.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -15,49 +15,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::duration<double>;
 using namespace std::chrono_literals;
-
-// Keep all GL calls, including resource destruction, on the preview thread.
-// Use the same profile and framebuffer orientation as glyphfall capture.
-struct Offscreen {
-    EGLDisplay display = EGL_NO_DISPLAY;
-    EGLContext context = EGL_NO_CONTEXT;
-
-    void open() {
-        auto getDisplay = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
-            eglGetProcAddress("eglGetPlatformDisplayEXT"));
-        if (getDisplay)
-            display = getDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
-        if (!display || !eglInitialize(display, nullptr, nullptr) || !eglBindAPI(EGL_OPENGL_API))
-            throw std::runtime_error("Surfaceless EGL unavailable. Check libglvnd and the GPU driver.");
-
-        EGLint config[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-                           EGL_NONE};
-        EGLConfig c{};
-        EGLint n = 0;
-        EGLint attrs[] = {EGL_CONTEXT_MAJOR_VERSION,
-                          4,
-                          EGL_CONTEXT_MINOR_VERSION,
-                          3,
-                          EGL_CONTEXT_OPENGL_PROFILE_MASK,
-                          EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
-                          EGL_NONE};
-        if (eglChooseConfig(display, config, &c, 1, &n) && n)
-            context = eglCreateContext(display, c, EGL_NO_CONTEXT, attrs);
-        if (!context || !eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context))
-            throw std::runtime_error("Preview requires a GPU driver with surfaceless OpenGL 4.3.");
-        glDisable(GL_DITHER);
-    }
-
-    ~Offscreen() {
-        if (context) {
-            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            eglDestroyContext(display, context);
-        }
-        if (display)
-            eglTerminate(display);
-        eglReleaseThread();
-    }
-};
 
 QImage readFrame(const gf::Target& target) {
     QImage image(target.size.w, target.size.h, QImage::Format_RGBA8888);
@@ -158,8 +115,7 @@ struct Preview::Impl {
         if (job != generation)
             return;
 
-        Offscreen egl;
-        egl.open();
+        gf::Offscreen context;
         if (job != generation)
             return;
         constexpr auto assets = "Check shaders and fonts under GLYPHFALL_ROOT. ";

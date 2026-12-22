@@ -14,7 +14,7 @@ for xml in platform/protocols/*.xml; do
     wayland-scanner private-code "$xml" "$build/$name-protocol.c"
     cc -c "$build/$name-protocol.c" -o "$build/$name.o"
 done
-c++ -Wall -Wextra -std=c++20 -Iinclude -I"$build" platform/*.cpp platform/tests/native.cpp \
+c++ -Wall -Wextra -std=c++20 -Iinclude -I"$build" platform/desktop.cpp platform/x11.cpp platform/wayland.cpp platform/tests/native.cpp \
     "$build"/*.o $(pkg-config --cflags --libs x11 xext xrandr wayland-client wayland-egl epoxy egl) \
     -o "$build/native"
 if [[ $1 == wayland ]]; then
