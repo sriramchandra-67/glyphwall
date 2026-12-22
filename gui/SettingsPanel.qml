@@ -7,22 +7,32 @@ Rectangle {
     id: panel
     color: "#1a1e24"
     readonly property var config: picker.settings
-    function focusFirst() { transitionControl.forceActiveFocus(Qt.TabFocusReason) }
+    function focusFirst() {
+        // The drawer may take focus before its first layout. Start at the top
+        // instead of trying to reveal the first control with stale geometry.
+        scroll.contentY = 0
+        transitionControl.forceActiveFocus(Qt.TabFocusReason)
+    }
     function reveal(item) {
-        const y = item.mapToItem(grid, 0, 0).y
+        if (scroll.height <= 0 || item.height <= 0)
+            return
+        const y = item.mapToItem(scroll.contentItem, 0, 0).y
+        const limit = Math.max(0, scroll.contentHeight - scroll.height)
         if (y < scroll.contentY)
-            scroll.contentY = Math.max(0, y - 6)
+            scroll.contentY = Math.min(limit, Math.max(0, y - 6))
         else if (y + item.height > scroll.contentY + scroll.height)
-            scroll.contentY = y + item.height - scroll.height + 6
+            scroll.contentY = Math.min(limit, Math.max(0, y + item.height - scroll.height + 6))
     }
 
     component Choice: ComboBox {
         id: choice
+        required property string label
         required property string hint
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.preferredHeight: 31
-        Accessible.name: hint
+        Accessible.name: label
+        Accessible.description: hint
         ToolTip.text: hint
         ToolTip.visible: hovered && !down
         ToolTip.delay: 500
@@ -45,6 +55,7 @@ Rectangle {
     component NumberField: SpinBox {
         id: field
         required property string setting
+        required property string label
         required property string hint
         objectName: setting
         Layout.fillWidth: true
@@ -74,7 +85,8 @@ Rectangle {
         onValueModified: picker.edit(setting, value)
         onActiveFocusChanged: if (activeFocus) panel.reveal(this)
         opacity: enabled ? 1 : 0.5
-        Accessible.name: hint
+        Accessible.name: label
+        Accessible.description: hint
         ToolTip.text: hint
         ToolTip.visible: hovered
         ToolTip.delay: 500
@@ -114,6 +126,7 @@ Rectangle {
     }
     Flickable {
         id: scroll
+        objectName: "settingsViewport"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -130,30 +143,33 @@ Rectangle {
             columnSpacing: 8
             rowSpacing: 5
             width: scroll.width - 8
-            Label { text: "Transition" }
+            Label { id: transitionLabel; text: "Transition" }
             Choice {
                 id: transitionControl
                 objectName: "transition"
+                label: transitionLabel.text
                 hint: "Animation used to introduce this wallpaper."
                 model: ["Fall", "Wipe", "None"]
                 currentIndex: ["fall", "wipe", "none"].indexOf(panel.config.transition)
                 onActivated: picker.edit("transition", currentText.toLowerCase())
             }
-            Label { text: "Direction"; visible: direction.visible }
+            Label { id: directionLabel; text: "Direction"; visible: direction.visible }
             Choice {
                 id: direction
                 objectName: "direction"
                 visible: panel.config.transition === "wipe"
+                label: directionLabel.text
                 hint: "Which edge starts the wipe."
                 model: ["Left to right", "Right to left"]
                 currentIndex: panel.config.direction === "left-to-right" ? 0 : 1
                 onActivated: picker.edit("direction", currentIndex ? "right-to-left" : "left-to-right")
             }
-            Label { text: "Duration (ms)"; opacity: duration.enabled ? 1 : 0.5 }
+            Label { id: durationLabel; text: "Duration (ms)"; opacity: duration.enabled ? 1 : 0.5 }
             NumberField {
                 id: duration
                 setting: "duration-ms"
                 objectName: "duration"
+                label: durationLabel.text
                 hint: "Total milliseconds (0–60000). Zero skips the transition."
                 from: 0
                 to: 60000
@@ -169,38 +185,43 @@ Rectangle {
                 ToolTip.visible: hovered
                 ToolTip.text: "Based on output width. More columns make smaller, denser text."
             }
-            Label { text: "Max columns"; visible: autoDetail.checked }
+            Label { id: maxColumnsLabel; text: "Max columns"; visible: autoDetail.checked }
             NumberField {
                 visible: autoDetail.checked
                 objectName: "maxCols"
                 setting: "max-cols"
+                label: maxColumnsLabel.text
                 hint: "Upper limit for Auto (8–1024). Smaller displays may use fewer columns."
             }
-            Label { text: "Columns"; visible: !autoDetail.checked }
+            Label { id: columnsLabel; text: "Columns"; visible: !autoDetail.checked }
             NumberField {
                 visible: !autoDetail.checked
                 objectName: "detail"
                 setting: "cols"
+                label: columnsLabel.text
                 hint: "Final columns (8–1024). Higher values make smaller, denser text."
             }
-            Label { text: "FPS cap" }
+            Label { id: fpsLabel; text: "FPS cap" }
             NumberField {
                 setting: "fps"
+                label: fpsLabel.text
                 hint: "Frame rate limit (1–240). Source playback speed stays the same."
                 from: 1
                 to: 240
             }
-            Label { text: "Fit" }
+            Label { id: fitLabel; text: "Fit" }
             Choice {
                 objectName: "fit"
+                label: fitLabel.text
                 hint: "Cover crops the edges. Contain shows the whole image."
                 model: ["Cover", "Contain"]
                 currentIndex: panel.config.fit === "cover" ? 0 : 1
                 onActivated: picker.edit("fit", currentText.toLowerCase())
             }
-            Label { text: "Ink" }
+            Label { id: inkLabel; text: "Ink" }
             Choice {
                 objectName: "mono"
+                label: inkLabel.text
                 hint: "Use the original colors or a single ink color."
                 model: ["Source color", "Monochrome"]
                 currentIndex: panel.config.mono ? 1 : 0
@@ -216,7 +237,7 @@ Rectangle {
                 Layout.columnSpan: 2
                 onActiveFocusChanged: if (activeFocus) panel.reveal(this)
             }
-            Label { text: "Output"; visible: advanced.checked }
+            Label { id: outputLabel; text: "Output"; visible: advanced.checked }
             Label {
                 visible: advanced.checked && Qt.platform.os === "windows"
                 text: "Primary display"
@@ -224,6 +245,7 @@ Rectangle {
             Choice {
                 objectName: "target"
                 visible: advanced.checked && Qt.platform.os !== "windows"
+                label: outputLabel.text
                 hint: "Apply to one output or adapt independently to all outputs."
                 property var outputs: []
                 function updateOutputs() {
@@ -242,17 +264,19 @@ Rectangle {
                 displayText: picker.target || "All outputs"
                 onActivated: picker.setTarget(currentIndex ? currentText : "")
             }
-            Label { text: "Start cols"; visible: advanced.checked }
+            Label { id: startColsLabel; text: "Start cols"; visible: advanced.checked }
             NumberField {
                 visible: advanced.checked
                 setting: "start-cols"
                 objectName: "startCols"
+                label: startColsLabel.text
                 hint: "Initial transition columns (8–1024)."
             }
-            Label { text: "Seed"; visible: advanced.checked }
+            Label { id: seedLabel; text: "Seed"; visible: advanced.checked }
             NumberField {
                 visible: advanced.checked
                 setting: "seed"
+                label: seedLabel.text
                 from: 0
                 to: 2147483647
                 hint: "Repeatable transition seed (0–2147483647)."
