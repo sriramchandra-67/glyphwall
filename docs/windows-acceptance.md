@@ -79,7 +79,7 @@ the installer test, which changes its process environment. It requires an empty 
 
 ```powershell
 & $nativePython tests/live-windows.py build-windows/glyphfall.exe --change-live-wallpaper
-pwsh -NoProfile -File tests/installer.ps1 -Installer build-windows/Glyphfall-1.0.1-x64-Setup.exe -AllowTemporaryInstall
+pwsh -NoProfile -File tests/installer.ps1 -Installer build-windows/Glyphfall-1.0.2-x64-Setup.exe -AllowTemporaryInstall
 ```
 
 The first test stops the test daemon. The second installs, opens the picker, reinstalls the same

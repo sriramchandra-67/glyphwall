@@ -37,7 +37,10 @@ def deploy():
         shutil.copy2(build / name, stage)
     for directory in ("shaders", "fonts"):
         shutil.copytree(root / directory, stage / directory)
+    shutil.copy2("LICENSE", stage)
     shutil.copy2("THIRD_PARTY_NOTICES.md", stage)
+    shutil.copy2("packaging/windows-sources.md", stage)
+    shutil.copytree("packaging/notices", stage / "licenses" / "additional")
     subprocess.run([prefix / "bin/windeployqt.exe", "--release", "--no-translations",
                     "--no-opengl-sw", "--no-system-d3d-compiler", "--no-system-dxc-compiler",
                     "--no-compiler-runtime", "--no-third-party-libraries",
@@ -85,7 +88,10 @@ def inventory():
                 if member.name == ".PKGINFO":
                     info = pkg.extractfile(member).read().decode()
                     name = re.search(r"(?m)^pkgname = (.+)", info)[1].removeprefix("mingw-w64-ucrt-x86_64-")
-                    packages[name] = dict(archive=archive, licenses=re.findall(r"(?m)^license = (.+)", info))
+                    base = re.search(r"(?m)^pkgbase = (.+)", info)[1]
+                    version = re.search(r"(?m)^pkgver = (.+)", info)[1]
+                    source = f"https://repo.msys2.org/mingw/sources/{base}-{version}.src.tar.zst"
+                    packages[name] = dict(archive=archive, source=source, licenses=re.findall(r"(?m)^license = (.+)", info))
                 if member.name == ".MTREE":
                     files = gzip.decompress(pkg.extractfile(member).read()).decode()
                 if files and info:
@@ -99,7 +105,8 @@ def inventory():
         used.add(name)
         inventory[binary.relative_to(stage).as_posix()] = dict(package=name, sha256=digest(binary))
     for name in sorted(used):
-        notices = prefix / "share/licenses" / ("json" if name == "nlohmann-json" else name)
+        folder = {"nlohmann-json": "json", "openjpeg2": "openjpeg"}.get(name, name)
+        notices = prefix / "share/licenses" / folder
         if notices.is_dir():
             shutil.copytree(notices, stage / "licenses" / name)
     with (stage / "licenses/FFmpeg.txt").open("wb") as ffmpeg_notice:
