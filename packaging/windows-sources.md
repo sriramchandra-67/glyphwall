@@ -1,11 +1,11 @@
-# Windows 1.0.2 source packages
+# Windows source packages
 
 Glyphfall is licensed under the GNU General Public License, version 3 or any later
 version. See LICENSE for the terms. Glyphfall comes without warranty.
 
-The [Windows release](https://github.com/tetsuyakaito/glyphfall/releases/tag/v1.0.2)
-links the exact application source used to build the installer. See README.md for build
-instructions and packaging/ucrt64.json for the dependency archive hashes.
+<!-- Package build provenance -->
+
+See README.md for build instructions and packaging/ucrt64.json for the dependency archive hashes.
 
 The installer uses unmodified MSYS2 UCRT64 libraries. Their respective licenses apply.
 The installed dependencies.json identifies each DLL by SHA-256 and package. These links
