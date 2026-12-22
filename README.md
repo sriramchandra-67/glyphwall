@@ -135,7 +135,7 @@ The CLI build excludes Qt. On a runner without desktop GL use `ctest --preset wi
 For full validation see [Windows acceptance](docs/windows-acceptance.md).
 See [shared effects and controls](docs/architecture.md#add-a-shared-effect-or-control) for the common implementation path. Check the generated
 `dependencies.json` and license files before redistribution. The packaged FFmpeg build reports
-GPL-3.0-or-later. See [Windows dependency sources](packaging/windows-sources.md).
+GPL-3.0-or-later. See [Windows dependency sources](packaging/windows-sources.md). For maintainers: [Build the next Windows preview from its tag](docs/windows-release.md).
 
 </details>
 
