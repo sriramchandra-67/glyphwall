@@ -1,0 +1,105 @@
+name: Windows preview release candidate
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GCC_PACKAGE: mingw-w64-ucrt-x86_64-gcc
+      GCC_PACKAGE_VERSION: '16.2.0-7'
+      GCC_ARCHIVE_SHA256: c7c5ac5a7413e9a3b5afa367288568058dcecce8fdd690059c5bbfa07def01b9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Test the release guards
+        run: python packaging/test_windows_release.py
+      - name: Verify the tag, project version and exact checked-out commit
+        id: release
+        run: python packaging/windows_release.py verify-tag
+      - uses: msys2/setup-msys2@v2
+        id: msys
+        with:
+          msystem: UCRT64
+          update: true
+          install: curl
+      - name: Install the hash-pinned GCC compiler package
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          # GCC requires these two runtime packages at exactly the compiler version.
+          fetch() {
+            local package="$1" expected="$2" archive
+            archive="$package-$GCC_PACKAGE_VERSION-any.pkg.tar.zst"
+            curl --fail --show-error --silent --retry 3 --max-time 300 --output "$archive" "https://repo.msys2.org/mingw/ucrt64/$archive"
+            printf '%s  %s\n' "$expected" "$archive" | sha256sum -c -
+            archives+=("$archive")
+          }
+          archives=()
+          fetch "$GCC_PACKAGE" "$GCC_ARCHIVE_SHA256"
+          fetch mingw-w64-ucrt-x86_64-libgcc bc0ae31c582e0847964b4c8c4b55bb2404a9b7ddce7ebf0b176b6693b76e0c62
+          fetch mingw-w64-ucrt-x86_64-libstdc++ 4dd4b216b0e92ffa160127dd50620372609e98cb219ff1c5dcb9b3fbfe153253
+          pacman -U --noconfirm -- "${archives[@]}"
+          test "$(pacman -Q "$GCC_PACKAGE")" = "$GCC_PACKAGE $GCC_PACKAGE_VERSION"
+          rm -- "${archives[@]}"
+      - uses: actions/cache@v4
+        with:
+          path: build-deps/*.pkg.tar.zst
+          key: ucrt64-${{ hashFiles('packaging/ucrt64.json') }}
+      - name: Extract pinned project dependencies
+        run: |
+          python -m pip install --target build-deps/python Pillow==13.0.0 pefile==2024.8.26 psutil==7.2.2
+          python packaging/deps.py
+      - name: Build and test CLI and picker
+        env:
+          MSYS2_LOCATION: ${{ steps.msys.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          . ./packaging/env.ps1
+          $gcc = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin'
+          $env:Path = "$prefix\bin;$gcc;$env:Path"
+          $env:CC = Join-Path $gcc 'gcc.exe'
+          $env:CXX = Join-Path $gcc 'g++.exe'
+          foreach ($preset in 'windows-cli','windows') {
+            cmake --preset $preset -DGLYPHFALL_DIAGNOSTICS=OFF
+            cmake --build --preset $preset
+            ctest --preset $preset -LE gpu
+          }
+          & $nativePython visual/fixtures.py build-windows/fixtures
+          & $nativePython media/tests/windows.py build-windows/decode.exe build-windows/fixtures
+      - name: Package and stage the verified release bundle
+        env:
+          MSYS2_LOCATION: ${{ steps.msys.outputs.msys2-location }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          . ./packaging/env.ps1
+          $gcc = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin\gcc.exe'
+          $gccVersion = & $gcc -dumpfullversion
+          & $nativePython packaging/package.py
+          $installer = Get-Item "build-windows/Glyphfall-$env:RELEASE_VERSION-x64-Setup.exe"
+          if ($installer.VersionInfo.ProductVersion -ne $env:RELEASE_VERSION) {
+            throw "Installer ProductVersion does not match v$env:RELEASE_VERSION"
+          }
+          $bundle = Join-Path $env:RUNNER_TEMP 'glyphfall-release-assets'
+          & $nativePython packaging/windows_release.py bundle --output $bundle --compiler-package "$env:GCC_PACKAGE-$env:GCC_PACKAGE_VERSION" --compiler-version "$gccVersion"
+          'Candidate only: review the same installer on an interactive Windows host before attaching it to a GitHub release.' >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glyphfall-${{ steps.release.outputs.version }}-Windows-x64-candidate
+          path: ${{ runner.temp }}/glyphfall-release-assets/
+          if-no-files-found: error
+          compression-level: 0

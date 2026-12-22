@@ -1,5 +1,6 @@
 #include "Controller.hpp"
 #include "Library.hpp"
+#include <QAccessible>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -90,53 +91,88 @@ class PickerWindow : public QObject {
         QTRY_COMPARE(picker.sourceName(), QString("landscape.png"));
         QVERIFY(apply->isEnabled() && !picker.canReplay());
         QCOMPARE(picker.settings()["duration-ms"].toInt(), 5000);
-        click(settings);
+        auto transition = w->findChild<QQuickItem*>("transition");
         auto duration = w->findChild<QQuickItem*>("duration");
-        QVERIFY(duration);
-        QTest::qWait(100);
-        click(duration);
-        auto durationEditor = duration->property("contentItem").value<QQuickItem*>();
-        QVERIFY(durationEditor);
-        durationEditor->forceActiveFocus();
-        QVERIFY(durationEditor->hasActiveFocus());
-        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
-        for (auto digit : {Qt::Key_4, Qt::Key_3, Qt::Key_2, Qt::Key_1})
-            QTest::keyClick(w, digit);
-        QTest::keyClick(w, Qt::Key_Return);
-        QTRY_COMPARE(picker.settings()["duration-ms"].toInt(), 4321);
         auto cap = w->findChild<QQuickItem*>("maxCols");
-        QVERIFY(cap && cap->isVisible());
+        auto fps = w->findChild<QQuickItem*>("fps");
+        auto viewport = w->findChild<QQuickItem*>("settingsViewport");
+        QVERIFY(transition && duration && cap && fps && viewport);
+        auto inViewport = [&](QQuickItem* field) {
+            const auto center = field->mapToScene(field->boundingRect().center());
+            return field->isVisible() && field->isEnabled() && field->width() > 0 &&
+                   QRectF(QPointF(), QSizeF(w->size())).contains(center) &&
+                   viewport->mapRectToScene(viewport->boundingRect()).contains(center);
+        };
+        auto tabTo = [w](QQuickItem* field) {
+            for (int i = 0; i < 12 && !field->hasActiveFocus(); ++i)
+                QTest::keyClick(w, Qt::Key_Tab);
+            return field->hasActiveFocus();
+        };
+        auto enterDigits = [w](std::initializer_list<Qt::Key> digits) {
+            QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+            for (auto digit : digits)
+                QTest::keyClick(w, digit);
+        };
+
+        // Exercise the real keyboard path at the minimum supported window size.
+        // Tabbing reveals clipped settings via the same Flickable as a user.
+        w->resize(600, 440);
+        QTRY_COMPARE(w->size(), QSize(600, 440));
+        QTest::keyClick(w, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(settings->property("checked").toBool() && transition->hasActiveFocus());
+        QTRY_VERIFY(inViewport(transition));
+        auto durationAccess = QAccessible::queryAccessibleInterface(duration);
+        QVERIFY(durationAccess);
+        QCOMPARE(durationAccess->text(QAccessible::Name), QString("Duration (ms)"));
+        QVERIFY(!durationAccess->text(QAccessible::Description).isEmpty());
+        QVERIFY(tabTo(duration));
+        QTRY_VERIFY(inViewport(duration));
+        enterDigits({Qt::Key_4, Qt::Key_3, Qt::Key_2, Qt::Key_1});
+        QCOMPARE(picker.settings()["duration-ms"].toInt(), 4321);
+        QVERIFY(tabTo(cap));
+        QTRY_VERIFY(inViewport(cap));
         QCOMPARE(cap->property("value").toInt(), 200);
-        click(cap);
-        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
-        for (auto digit : {Qt::Key_1, Qt::Key_4, Qt::Key_9})
-            QTest::keyClick(w, digit);
+        enterDigits({Qt::Key_1, Qt::Key_4, Qt::Key_9});
         QCOMPARE(picker.settings()["max-cols"].toInt(), 149);
+        picker.edit("mono", true);
+        picker.edit("fit", "contain");
+        QVERIFY(tabTo(fps));
+        QTRY_VERIFY(inViewport(fps));
+        auto expected = picker.settings();
+        expected["fps"] = 30;
+        enterDigits({Qt::Key_3, Qt::Key_0});
+        QCOMPARE(picker.settings(), expected);
         auto mouseRipple = w->findChild<QQuickItem*>("mouseRipple");
         auto radius = w->findChild<QQuickItem*>("rippleRadius");
         auto strength = w->findChild<QQuickItem*>("rippleStrength");
         QVERIFY(mouseRipple && radius && strength);
+        QVERIFY(tabTo(mouseRipple));
+        QTRY_VERIFY(inViewport(mouseRipple));
         QCOMPARE(picker.settings()["mouse-ripple"].toBool(), false);
         QCOMPARE(picker.settings()["ripple-radius"].toDouble(), 0.14);
         QCOMPARE(picker.settings()["ripple-strength"].toDouble(), 0.035);
         click(mouseRipple);
         QTRY_COMPARE(picker.settings()["mouse-ripple"].toBool(), true);
+        QVERIFY(tabTo(radius));
+        QTRY_VERIFY(inViewport(radius));
         QVERIFY(radius->isEnabled() && strength->isEnabled());
         dragToRight(radius);
         QTRY_COMPARE(picker.settings()["ripple-radius"].toDouble(), 0.45);
+        QVERIFY(tabTo(strength));
+        QTRY_VERIFY(inViewport(strength));
         dragToRight(strength);
         QTRY_COMPARE(picker.settings()["ripple-strength"].toDouble(), 0.12);
-        click(settings);
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTRY_VERIFY(!settings->property("checked").toBool() && settings->hasActiveFocus());
         QTRY_COMPARE(picker.settings()["duration-ms"].toInt(), 4321);
         QCOMPARE(picker.settings()["max-cols"].toInt(), 149);
+        picker.edit("mono", false);
         picker.edit("transition", "none");
         click(preview);
         QTRY_VERIFY_WITH_TIMEOUT(!picker.rendering(), 10000);
         QVERIFY2(apply->isEnabled(), qPrintable(picker.message()));
         auto reference = picker.reference();
         auto frame = picker.frameUrl();
-        w->resize(600, 440);
-        QTest::qWait(120);
         click(settings);
         QTRY_VERIFY(settings->property("checked").toBool());
         QVERIFY(apply->isEnabled() && apply->isVisible());
