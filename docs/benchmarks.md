@@ -37,6 +37,44 @@ The second offscreen run used 211 samples per effect with glFinish, no encoding 
 
 The synchronous capture test exceeded 16.67 ms once on each run at the three-second rewind. The repeat measured 21.96 ms decoding and 0.78 ms drawing the first frame of the next loop. Increasing decoder threads to three, four and six did not eliminate this cost. The daemon uses a four-frame asynchronous queue and showed no skip there. On the Wayland trace the two loop intervals were 34.00 and 33.05 ms.
 
+## Downloadable offscreen trace
+
+[Download the 1080p fall-to-video frame trace](evidence/offscreen-video-1080p.csv) (CSV, 343 samples).
+Captured on 2026-12-22 from
+[`a59a527`](https://github.com/tetsuyakaito/glyphwall/commit/a59a52783bf155b2a60a14adc03101e26c484284),
+on Arch Linux x86-64, GCC 16.2.1, CMake 4.5.2 and FFmpeg 9.1. The capture reported
+surfaceless EGL with OpenGL 4.3 on an NVIDIA GeForce RTX 5070 Laptop GPU, driver 620.85.02.
+The CSV contains only sample indices, timing, render phase, grid values and media PTS from bundled
+fixtures. No screenshots, user files, machine identifiers or personal paths are included.
+
+| Scenario | Samples | Decode + draw p50 / p95 | Over 16.67 ms | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Landscape to H.264 video, fall, 1920×1080 | 343 | 0.866 / 9.794 ms | 1 | 347,836 KiB |
+
+This is synchronous offscreen capture with `glFinish`, no output images and no frame pacing.
+The one over-budget sample was not a displayed frame drop: this run did not present to a desktop.
+The numbers are from one run, not a performance claim for other machines or configurations.
+
+To reproduce, use a separate checkout of the linked commit with the
+[Arch build dependencies](../README.md#build-from-source-on-arch), then run from its root:
+
+```sh
+build=$(mktemp -d)
+trace=$(mktemp -d)
+cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGLYPHFALL_BUILD_GUI=OFF -DBUILD_TESTING=OFF
+cmake --build "$build"
+python3 bench/run.py "$build/glyphfall" examples/media "$trace"
+```
+
+Compare `$trace/video/frames.csv` and `runs.video.combined` in `$trace/report.json`.
+The report uses nearest-rank percentiles on the per-row sum of `decode_ms` and `render_ms`.
+For exact input identity, the bundled [landscape](../examples/media/landscape.png) SHA-256 is
+`0ccc61b6169bb8296dd67c9e1bd675c079e8e57ce1134c13613a6fe0b8ab9c65`, and the
+[bundled video](../examples/media/motion.mp4) SHA-256 is
+`baea6bfa319e7da28987eac6b5d6b7aaba22758fcb885597e5d17d9cb66d6c83`.
+For observed desktop behavior see the [acceptance evidence](windows-acceptance.md#desktop-evidence).
+
 ## Boundaries of the checks
 
-Visual checks used the written storyboard, render captures, crops, and per-frame comparisons. The desktop visibility and input checks used a nested session. Generated captures and raw logs are not part of the repository. Physical monitor unplug, a standalone Xorg desktop, Hyprland runtime, long-duration endurance and other GPU/driver combinations remain unverified. The optional Lua file passed luac syntax checking.
+Visual checks used the written storyboard, render captures, crops, and per-frame comparisons. The desktop visibility and input checks used a nested session. Original prototype captures and raw logs are not part of the repository; the newer offscreen CSV is linked above. Physical monitor unplug, a standalone Xorg desktop, Hyprland runtime, long-duration endurance and other GPU/driver combinations remain unverified. The optional Lua file passed luac syntax checking.

@@ -5,6 +5,43 @@ GPU and driver, GL version, display bounds, scale, power state and logs with eac
 Use an interactive session with desktop GL 4.3 for hardware checks. The CI workflow covers
 builds, software rendering on Linux and non-GPU Windows tests. It cannot validate Explorer.
 
+## Desktop evidence
+
+This table records what was observed, not a support promise. **Pass** means the listed check ran.
+**Reported** means the release documents the result, but no full per-case log was reviewed here.
+**Not recorded** means the cited evidence does not establish a result. **Not run** means the listed
+run did not cover that case. An isolated compositor is not a physical desktop test.
+
+| Evidence and source | OS, session and graphics | Apply / behind icons | Click / input | Stop / restore | Shell restart / monitor changes |
+| --- | --- | --- | --- | --- | --- |
+| Published Windows preview, built from [`8cc9cd5`](https://github.com/tetsuyakaito/glyphwall/commit/8cc9cd58749113fc948b57a817fffe5af30aebd0) ([release notes](https://github.com/tetsuyakaito/glyphwall/releases/tag/v1.0.2)) | Windows 11 x64 build 26300.10075, interactive, primary display; AMD Radeon 610M, driver not recorded | Reported: wallpaper behind primary desktop icons | Reported: desktop focus no longer triggers fullscreen in this build | Not recorded | Explorer restart not recorded; mixed displays not verified |
+| Windows 10 compatibility | Windows 10 22H2 x64; no test host reported | Not run | Not run | Not run | Not run |
+| Isolated Wayland rerun, 2026-12-22, [`a59a527`](https://github.com/tetsuyakaito/glyphwall/commit/a59a52783bf155b2a60a14adc03101e26c484284) | Arch x86-64; KWin 6.8.4 virtual 1280×800 output; Mesa 26.3.2 llvmpipe | Pass: still and video, Wayland background layer; no physical desktop icons tested | Pass: empty pointer region and no keyboard interactivity at protocol level | Pass: daemon stopped and removed its socket; no physical wallpaper restore tested | Not run |
+| Earlier Linux desktop observations ([prototype verification](benchmarks.md#what-passed)); exact revision not recorded | Nested Niri, virtual KWin and rootful Xwayland; not a physical Xorg desktop | Reported: lower stacking and expected readback | Reported: focus preserved, pointer passthrough checked in nested Niri | Reported: clean daemon shutdown | Reported: virtual resize/scale/reconnect; physical unplug not verified |
+
+An NVIDIA EGL attempt in private KWin with `KWIN_COMPOSE=Q` did not create the Wayland EGL
+surface. That attempt did not reach Apply; it is not evidence of a failure on a physical session.
+The successful rerun used Mesa software rendering. On Arch with KWin, Mesa's EGL vendor file and
+the project prerequisites installed, run the following from the reviewed checkout, using a fresh
+CLI-only build and the bundled fixtures:
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless \
+  __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  bash tests/isolated.sh wayland /path/to/build/glyphfall examples/media
+```
+
+The matching [benchmark CSV](benchmarks.md#downloadable-offscreen-trace) is **offscreen**
+rendering evidence, not an interactive or presentation result.
+
+### Hosted CI (separate evidence)
+
+The [cross-platform PR run](https://github.com/tetsuyakaito/glyphwall/actions/runs/50993175083)
+at `98abbeb` passed the Linux CLI and Windows jobs. The Linux GUI job passed seven of eight
+tests; its `gui-window` test failed because the simulated click target was outside the window.
+These results are historical. They do not verify this installer, Explorer integration or a
+different commit. See current runs in [GitHub Actions](https://github.com/tetsuyakaito/glyphwall/actions).
+
 ## Windows repeatable checks
 
 Start at the repository root. Follow the [Release builds](../README.md#build-and-test-on-windows)

@@ -58,11 +58,19 @@ with tempfile.TemporaryDirectory() as tmp:
         assert first()["frames"]==initial["frames"]
         assert status()["explicit_overrides"]
         # Applying changed settings to the current file must bypass the same-file no-op.
-        cmd("set",old,"--transition","wipe","--duration-ms","5000","--fps","51","--cols","200")
+        cmd("set",old,"--transition","wipe","--duration-ms","5000","--fps","51","--cols","200","--mono")
         wait(lambda:first()["id"]!=initial["id"])
         changed=first()["settings"]
         assert (changed["transition"],changed["duration-ms"],changed["fps"],changed["cols"])==("wipe",5000,51,200)
         wait(lambda:first()["phase"]=="steady" and first()["width"]==200,timeout=8)
+        before_fps = first()
+        assert before_fps["settings"]["mono"]
+        cmd("adjust","--fps","30")
+        wait(lambda:first()["settings"]["fps"]==30)
+        after_fps = first()
+        assert after_fps["settings"] == {**before_fps["settings"], "fps": 30}
+        for key in ("source", "id", "width"):
+            assert after_fps[key] == before_fps[key], (key, before_fps, after_fps)
         cmd("set",old,"--spaces","--transition","none")
         wait(lambda:first()["settings"]["spaces"])
         assert first()["width"]==191

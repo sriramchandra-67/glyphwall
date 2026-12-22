@@ -45,9 +45,7 @@ def resolve():
         queue.extend(re.split("[<>=]",name)[0] for name in fields.get("%DEPENDS%",[]))
     lock.write_text(json.dumps(result,indent=2)+"\n")
 
-def install(item):
-    name, digest = item
-    archive = download(name,digest)
+def install(name, archive):
     marker = root/(name+".done")
     if marker.exists():
         return
@@ -63,11 +61,24 @@ if __name__ == "__main__":
         resolve()
     packages = json.loads(lock.read_text())
     print(len(packages),flush=True)
+    # Download independent archives concurrently, but only one worker may
+    # validate and create paths under the shared extraction root at a time.
+    # Concurrent tar extraction can race Windows reparse-point checks.
+    archives = {}
     with concurrent.futures.ThreadPoolExecutor(12) as workers:
-        for task in concurrent.futures.as_completed([workers.submit(install,item) for item in packages.items()]):
+        tasks = {workers.submit(download, name, digest): name
+                 for name, digest in packages.items()}
+        for task in concurrent.futures.as_completed(tasks):
+            name = tasks[task]
             try:
-                task.result()
+                archives[name] = task.result()
             except Exception as error:
-                print("FAILED",error,flush=True)
-    if any(not (root/(name+".done")).exists() for name in packages):
+                print("FAILED", name, error, flush=True)
+    if len(archives) != len(packages):
         sys.exit(1)
+    for name in packages:
+        try:
+            install(name, archives[name])
+        except Exception as error:
+            print("FAILED", name, error, flush=True)
+            sys.exit(1)
