@@ -149,6 +149,7 @@ struct Motion::Impl {
         glUniform1f(12, float(s.rippleRadius));
         glUniform1f(13, float(s.rippleStrength));
         glUniform1f(14, float(size.w) / size.h);
+        glUniform1f(15, float(s.rippleSpeed));
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glBindVertexArray(0);
         glUseProgram(0);

@@ -21,12 +21,17 @@ int main() {
     assert(gf::stage(5, s, {2560, 1600}).a == 427);
     assert(gf::parseConfig(gf::serializeSettings(base)) == base);
     assert(!gf::serializeSettings(s).contains("cols"));
-    assert(!base.mouseRipple && base.rippleRadius == 0.14 && base.rippleStrength == 0.035);
+    assert(!base.mouseRipple && base.rippleRadius == 0.14 && base.rippleStrength == 0.035 &&
+           base.rippleSpeed == 1.0);
     auto ripple = gf::Options({"adjust", "--mouse-ripple", "--ripple-radius", "0.01",
-                               "--ripple-strength", "0.5"});
+                               "--ripple-strength", "0.5", "--ripple-speed", "4"});
     auto rippleSettings = gf::parseSettings(ripple.values);
     assert(rippleSettings.mouseRipple && rippleSettings.rippleRadius == 0.04 &&
-           rippleSettings.rippleStrength == 0.12);
+           rippleSettings.rippleStrength == 0.12 && rippleSettings.rippleSpeed == 3.0);
+    assert(gf::parseSettings(gf::Options({"daemon", "--ripple-speed", "0.1"}).values)
+               .rippleSpeed == 0.2);
+    assert(gf::parseSettings(gf::Options({"set", "wallpaper.png", "--ripple-speed", "2.5"}).values)
+               .rippleSpeed == 2.5);
     assert(gf::parseSettings(gf::Options({"adjust", "--no-mouse-ripple", "--ripple-radius", "-1"})
                                  .values)
                .rippleRadius == 0.04);
@@ -38,6 +43,7 @@ int main() {
         gf::controlOptions(gf::Json{{"version", 1}, {"args", gf::controlArguments(off)}});
     assert(!gf::parseSettings(offRoundTrip.values).mouseRipple);
     assert(gf::parseConfig(gf::serializeSettings(rippleSettings)) == rippleSettings);
+    assert(gf::parseSettings(gf::Json{{"ripple-speed", "0.7"}}).rippleSpeed == 0.7);
     for (gf::Args invalid : std::vector<gf::Args>{{"set", "p", "--cols", "0"},
                                                   {"adjust", "--max-cols", "7"},
                                                   {"adjust", "--max-cols", "1025"},

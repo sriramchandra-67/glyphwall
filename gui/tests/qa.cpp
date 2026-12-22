@@ -35,7 +35,7 @@ struct Recorder {
     gf::Json outputs, failure;
     std::string playlist;
     int statuses = 0, playlistCount = 0, minutes = 0;
-    bool paused = false, compatible = true, hold = false;
+    bool paused = false, compatible = true, hold = false, ripple = false;
     gf::Client pending;
     std::vector<gf::Options> commands;
     Recorder() {
@@ -60,6 +60,7 @@ struct Recorder {
                     if (compatible)
                         state["explicit_overrides"] = true;
                     state["live_settings"] = compatible;
+                    state["mouse_ripple"] = ripple;
                     if (compatible) {
                         state["playlist_count"] = playlistCount;
                         state["interval_minutes"] = minutes;
@@ -220,6 +221,7 @@ class PickerTest : public QObject {
     }
     void liveSettings() {
         Recorder daemon;
+        daemon.ripple = true;
         daemon.outputs[0]["source"] = "/active/desktop.mp4";
         daemon.outputs[0]["output"] = "Main";
         daemon.outputs[0]["size"] = {1920, 1080};
@@ -231,9 +233,12 @@ class PickerTest : public QObject {
         picker.edit("max-cols", 148);
         picker.edit("max-cols", 177);
         picker.edit("mono", true);
+        picker.edit("ripple-speed", 1.8);
         picker.saveDefaults();
         QCOMPARE(picker.autoCols(), 177);
-        QCOMPARE(gf::parseConfig(gf::Json::parse(readFile(config).toStdString())).maxCols, 177);
+        auto saved = gf::parseConfig(gf::Json::parse(readFile(config).toStdString()));
+        QCOMPARE(saved.maxCols, 177);
+        QCOMPARE(saved.rippleSpeed, 1.8);
         QTRY_VERIFY(picker.liveStatus().contains("updated"));
         QCOMPARE(daemon.commands.size(), 1u);
         const auto& sent = daemon.commands.front();
@@ -241,7 +246,8 @@ class PickerTest : public QObject {
         QVERIFY(sent.paths.empty() && sent.has("mono"));
         QCOMPARE(sent.get("output"), "Main");
         QCOMPARE(sent.get("max-cols"), "177");
-        QCOMPARE(sent.values.size(), 3u); // output, max-cols and mono only
+        QCOMPARE(sent.get("ripple-speed"), "1.8");
+        QCOMPARE(sent.values.size(), 4u); // output, max-cols, mono and ripple speed only
         QCOMPARE(picker.source(), file);
         QVERIFY(picker.canApply() && !picker.canReplay());
         daemon.hold = true;

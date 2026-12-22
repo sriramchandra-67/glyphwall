@@ -49,7 +49,8 @@ Options::Options(const Args& a) {
         command == "prev" || command == "daemon" || command == "adjust")
         allowed = {"transition", "duration-ms", "start-cols", "cols",  "max-cols", "direction", "fps",
                    "seed",       "fit",         "mono",       "color", "spaces",   "no-spaces",
-                   "mouse-ripple", "no-mouse-ripple", "ripple-radius", "ripple-strength"};
+                   "mouse-ripple", "no-mouse-ripple", "ripple-radius", "ripple-strength",
+                   "ripple-speed"};
     if (command == "capture")
         allowed.insert({"from", "to", "dir", "size", "times", "seconds", "old-time", "old-cols",
                         "old-mono", "bench"});
@@ -152,6 +153,8 @@ Settings parseSettings(const Json& data, Settings s) {
             s.rippleRadius = clampedNumber(value, 0.04, 0.45);
         else if (k == "ripple-strength")
             s.rippleStrength = clampedNumber(value, 0.005, 0.12);
+        else if (k == "ripple-speed")
+            s.rippleSpeed = clampedNumber(value, 0.2, 3.0);
         else if (k == "mono")
             s.mono = flag();
         else if (k == "color")
@@ -169,7 +172,7 @@ Settings parseConfig(const Json& config) {
     static const std::set<std::string> keys = {"transition", "direction", "duration-ms", "start-cols",
                                                "cols",       "fps",       "seed",        "fit",
                                                "mono",       "spaces",    "max-cols", "mouse-ripple",
-                                               "ripple-radius", "ripple-strength"};
+                                               "ripple-radius", "ripple-strength", "ripple-speed"};
     for (const auto& [k, v] : config.items()) {
         if (!keys.contains(k))
             throw std::invalid_argument("Unknown config key " + k);
@@ -193,7 +196,8 @@ Json serializeSettings(const Settings& s) {
                    {"seed", s.seed},
                    {"mouse-ripple", s.mouseRipple},
                    {"ripple-radius", s.rippleRadius},
-                   {"ripple-strength", s.rippleStrength}};
+                   {"ripple-strength", s.rippleStrength},
+                   {"ripple-speed", s.rippleSpeed}};
     if (s.cols)
         result["cols"] = s.cols;
     return result;

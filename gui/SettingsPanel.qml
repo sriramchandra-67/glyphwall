@@ -270,6 +270,23 @@ Rectangle {
                 onActiveFocusChanged: if (activeFocus) panel.reveal(this)
                 Accessible.name: "Mouse Ripple strength"
             }
+            Label {
+                text: "Ripple speed · " + Number(panel.config["ripple-speed"]).toFixed(1)
+                opacity: speedSlider.enabled ? 1 : 0.5
+            }
+            Slider {
+                id: speedSlider
+                objectName: "rippleSpeed"
+                Layout.fillWidth: true
+                from: 0.2
+                to: 3.0
+                stepSize: 0.1
+                value: panel.config["ripple-speed"]
+                enabled: panel.config["mouse-ripple"]
+                onMoved: picker.edit("ripple-speed", Number(value.toFixed(1)))
+                onActiveFocusChanged: if (activeFocus) panel.reveal(this)
+                Accessible.name: "Mouse Ripple speed"
+            }
             ActionButton {
                 id: advanced
                 objectName: "advanced"

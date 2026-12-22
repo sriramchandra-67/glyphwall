@@ -28,7 +28,7 @@ void main() {
         ivec2 id = ivec2(x, int(delayedY * count / (2.0*size.x)));
         float chance = hash(id, 8u);
         if (chance > .20 + .54*distance && hash(ivec2(x,0), 9u) > .12) {
-            vec4 trail = ink(cellsA, atlasA, gridA, vec2(p.x, delayedY), false);
+            vec4 trail = ink(cellsA, atlasA, gridA, vec2(p.x, delayedY), false, false);
             float peak = max(trail.r, max(trail.g, trail.b));
             if (gridA.w != 0.0) trail.a *= smoothstep(.02, .18, peak);
             float lift = chance > .85 ? min(1.6, 1.0/max(.01,peak)) : 1.0;

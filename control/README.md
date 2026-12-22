@@ -17,8 +17,9 @@ The `live_settings: true` capability advertises `adjust` and `--max-cols`. For e
 The `mouse_ripple: true` status capability advertises Mouse Ripple support. Mouse Ripple is a live
 setting: `adjust --mouse-ripple` enables it and
 `adjust --no-mouse-ripple` disables it. `--ripple-radius` and `--ripple-strength` can be included
-in the same request; their values are clamped to 0.04–0.45 and 0.005–0.12 respectively. Active
-outputs report these options in their serialized `settings`.
+in the same request along with `--ripple-speed`; their values are clamped to 0.04–0.45,
+0.005–0.12 and 0.2–3.0 respectively. Speed defaults to 1.0. Active outputs report these options
+in their serialized `settings`.
 
 ## Folder rotation
 

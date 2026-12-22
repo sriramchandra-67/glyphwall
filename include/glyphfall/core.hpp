@@ -35,6 +35,7 @@ struct Settings {
     int maxCols = 200; // ceiling for automatic detail only
     bool mouseRipple = false;
     double rippleRadius = 0.14, rippleStrength = 0.035;
+    double rippleSpeed = 1.0;
     bool operator==(const Settings&) const = default;
 };
 struct RippleFrame {
