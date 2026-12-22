@@ -2,11 +2,19 @@
 
 Turn a photo or a looping video into an ASCII wallpaper for **Windows and Linux**. The old image falls away in colored letters. The next one starts with large characters that sharpen into fine detail.
 
-**[Download Glyphfall for Windows x64](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** · [Windows setup](#windows-x64) · [Linux setup](#linux-desktop-support) · [Picker guide](#shared-picker-workflow)
+**[Download the Windows 11 x64 preview](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** (unsigned, primary monitor only) · [Windows quickstart](#windows-x64) · [Linux quickstart](#linux-quickstart) · [Picker guide](#shared-picker-workflow)
 
 [![The Glyphfall picker closes to reveal a blue katana. Falling characters switch to a samurai sword with drifting petals, then back to the blue katana.](docs/assets/windows-swords.webp)](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-Windows-Swords.mp4)
 
 [Download the 21-second Windows demo in 1080p](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-Windows-Swords.mp4) · [Release notes and checksum](https://github.com/tetsuyakaito/glyphwall/releases/tag/v1.0.2)
+
+### Why the Windows presenter is different
+
+Windows and Linux share the same C++ renderer, but on the tested AMD Windows driver, clicking the desktop could trigger fullscreen graphics mode even when the wallpaper was correctly behind the icons. Glyphfall now renders offscreen and copies the finished frame through a reusable pixel buffer into the desktop layer. That adds one readback per drawn frame, but a settled photo does no continuous copying. [Architecture and trade-offs](docs/architecture.md#shared-engine-and-native-boundaries) · [Desktop click test](tests/desktop-click.py)
+
+[![Magnified crop of individual letters and punctuation forming part of a red fish](docs/assets/fall-glyph-detail.png)](docs/assets/fall-coarse.png)
+
+*Detail from the bundled red-fish fixture, enlarged 2× without smoothing.*
 
 ## Windows x64
 
@@ -17,9 +25,25 @@ Glyphfall runs behind the icons on your main monitor. This preview was tested on
 1. **[Download the Windows installer](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** (66 MB). If you use the release page, pick the **Setup.exe** file under **Assets**.
 2. Open **Glyphfall-1.0.2-x64-Setup.exe** from Downloads. Click **Install**, then **Close**. Setup includes the required libraries and installs for your Windows account.
 3. Press the **Windows key**, type **Glyphfall**, and open the app.
-4. Choose **Open File** and select a photo or video. Click **Preview** to see the effect inside the app, or go straight to **Apply wallpaper** to put it on your desktop.
+4. Choose **Open File**, select a photo or video, then click **Apply wallpaper**. **Preview** is optional. When you’re done, **Stop wallpaper** restores your ordinary background.
 
 > The installer is unsigned. Windows may show an unknown publisher warning. Check that you downloaded it from the official release and only continue if you trust the file.
+
+## Linux quickstart
+
+Build from source on Arch Linux with a Wayland compositor that advertises `zwlr_layer_shell_v1` (tested with Niri). See [Linux desktop support](#linux-desktop-support) before trying a different setup; X11 is experimental. If you’re missing build dependencies, follow [Arch setup](#build-from-source-on-arch) and install the [Qt packages for the picker](#optional-linux-picker) first.
+
+```sh
+git clone https://github.com/tetsuyakaito/glyphwall.git
+cd glyphwall
+cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLYPHFALL_BUILD_GUI=ON
+cmake --build build-gui -j6
+./build-gui/glyphfall-gui examples/media/scarlet.png
+```
+
+Click **Apply wallpaper** to put the bundled red fish on the desktop, then click **Stop wallpaper** (or **Stop** in a narrow window) to remove it. Closing the picker alone leaves the wallpaper running. Prefer a terminal? [Try your first switch with the CLI](#try-your-first-switch-on-linux).
+
+## Windows controls and troubleshooting
 
 ![The Windows picker previewing Blue Katana, with Fall transition settings and the Apply wallpaper button](docs/assets/windows-blue-katana.png)
 
@@ -42,6 +66,8 @@ Glyphfall runs behind the icons on your main monitor. This preview was tested on
 - **Video paused?** Glyphfall pauses by default on battery power or when an app covers the main screen. Check **Settings → Performance** for the reason and change the rule there.
 - **Nothing appears?** Right-click the tray icon and choose **Retry desktop attachment** if available. The wallpaper appears only on your main monitor.
 - **Can't reach the tray?** Press **Win + R**, enter `"%LOCALAPPDATA%\Programs\Glyphfall\glyphfall-gui.exe" --shutdown` and press Enter.
+
+If the wallpaper still fails, [report a wallpaper problem](https://github.com/tetsuyakaito/glyphwall/issues/new?template=wallpaper-problem.yml). Include your release or commit and whether **Preview** works while **Apply wallpaper** fails.
 
 <details>
 <summary>Windows commands, settings files and troubleshooting</summary>

@@ -1,0 +1,57 @@
+name: Report a wallpaper problem
+description: Report a problem with preview, desktop playback, or stopping Glyphfall.
+title: "[Wallpaper]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Don't include private photos or videos, home-folder paths, or full status logs.
+  - type: input
+    id: release
+    attributes:
+      label: Glyphfall release or commit
+      placeholder: "v1.0.2 or a short Git commit ID"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and desktop environment
+      description: Include your Windows build, or your Linux distribution and compositor/session (Wayland or X11).
+      placeholder: "Windows 11 build 26300.10075, or Arch Linux with Niri on Wayland"
+    validations:
+      required: true
+  - type: dropdown
+    id: preview
+    attributes:
+      label: Did Preview work in the picker?
+      options:
+        - "Yes"
+        - "No"
+        - "Not tried / CLI only"
+    validations:
+      required: true
+  - type: dropdown
+    id: desktop
+    attributes:
+      label: Did the wallpaper appear behind the desktop icons after Apply?
+      options:
+        - "Yes"
+        - "No"
+        - "Not tried"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include what you expected and what happened instead. Say whether it happens with a bundled sample.
+      placeholder: "1. Opened the bundled sample…"
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Relevant status fields
+      description: If available, run glyphfall status --json and copy only visible, host_error, reason, and gpu (if present). Remove any private paths or names.
+      render: text
