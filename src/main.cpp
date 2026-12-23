@@ -42,6 +42,7 @@ Settings
   --mouse-ripple | --no-mouse-ripple (default off)
   --ripple-radius 0.14 (0.04..0.45)  --ripple-strength 0.035 (0.005..0.12)
   --ripple-speed 1.0 (0.2..3.0)
+  --ripple-style ascii|water (default ascii)
   --max-cols 200 (8..1024, Auto only)
   --fps 60 (1..240)             --seed 42
 Use absolute or relative local paths. Quote paths containing spaces.

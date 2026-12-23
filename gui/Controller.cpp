@@ -121,6 +121,7 @@ struct Selection {
             map.erase("ripple-radius");
             map.erase("ripple-strength");
             map.erase("ripple-speed");
+            map.erase("ripple-style");
         }
         if (!target.isEmpty())
             a.insert(a.end(), {"--output", target.toStdString()});
@@ -343,7 +344,7 @@ struct Controller::Impl {
             return;
         if (!rippleSupported &&
             (key == "mouse-ripple" || key == "ripple-radius" || key == "ripple-strength" ||
-             key == "ripple-speed")) {
+             key == "ripple-speed" || key == "ripple-style")) {
             liveNote = "Restart daemon for Mouse Ripple";
             return;
         }

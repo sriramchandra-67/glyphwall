@@ -230,11 +230,20 @@ Rectangle {
             Label { text: "Mouse Ripple" }
             Toggle {
                 objectName: "mouseRipple"
-                text: "Scatter nearby glyphs with the cursor"
+                text: "Enable the cursor ripple effect"
                 checked: panel.config["mouse-ripple"]
                 onClicked: picker.edit("mouse-ripple", checked)
                 ToolTip.visible: hovered
                 ToolTip.text: "Cursor movement creates a short-lived radial shockwave."
+            }
+            Label { id: rippleStyleLabel; text: "Ripple Style" }
+            Choice {
+                objectName: "rippleStyle"
+                label: rippleStyleLabel.text
+                hint: "ASCII changes glyph density; Water distorts the image spatially."
+                model: ["ASCII", "Water"]
+                currentIndex: panel.config["ripple-style"] === "water" ? 1 : 0
+                onActivated: picker.edit("ripple-style", currentIndex ? "water" : "ascii")
             }
             Label {
                 text: "Ripple radius · " + Number(panel.config["ripple-radius"]).toFixed(2)

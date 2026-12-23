@@ -234,11 +234,13 @@ class PickerTest : public QObject {
         picker.edit("max-cols", 177);
         picker.edit("mono", true);
         picker.edit("ripple-speed", 1.8);
+        picker.edit("ripple-style", "water");
         picker.saveDefaults();
         QCOMPARE(picker.autoCols(), 177);
         auto saved = gf::parseConfig(gf::Json::parse(readFile(config).toStdString()));
         QCOMPARE(saved.maxCols, 177);
         QCOMPARE(saved.rippleSpeed, 1.8);
+        QCOMPARE(saved.rippleStyle, gf::RippleStyle::Water);
         QTRY_VERIFY(picker.liveStatus().contains("updated"));
         QCOMPARE(daemon.commands.size(), 1u);
         const auto& sent = daemon.commands.front();
@@ -247,7 +249,8 @@ class PickerTest : public QObject {
         QCOMPARE(sent.get("output"), "Main");
         QCOMPARE(sent.get("max-cols"), "177");
         QCOMPARE(sent.get("ripple-speed"), "1.8");
-        QCOMPARE(sent.values.size(), 4u); // output, max-cols, mono and ripple speed only
+        QCOMPARE(sent.get("ripple-style"), "water");
+        QCOMPARE(sent.values.size(), 5u); // output, max-cols, mono, ripple speed and style
         QCOMPARE(picker.source(), file);
         QVERIFY(picker.canApply() && !picker.canReplay());
         daemon.hold = true;
@@ -260,6 +263,9 @@ class PickerTest : public QObject {
         daemon.pending->reply({{"ok", true}});
         QTRY_COMPARE(daemon.commands.size(), 3u);
         QCOMPARE(daemon.commands.back().get("max-cols"), "205");
+        picker.edit("ripple-style", "ascii");
+        QTRY_COMPARE(daemon.commands.size(), 4u);
+        QCOMPARE(daemon.commands.back().get("ripple-style"), "ascii");
         daemon.failure = {{"error", "Live command rejected"}};
         picker.edit("fps", 30);
         QTRY_VERIFY(picker.error());

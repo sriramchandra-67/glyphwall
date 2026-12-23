@@ -27,6 +27,7 @@ struct Size {
     bool operator==(const Size&) const = default;
 };
 enum class Effect { Fall, Wipe, None };
+enum class RippleStyle : int { Ascii = 0, Water = 1 };
 struct Settings {
     Effect effect = Effect::Fall;
     int durationMs = 5000, startCols = 80, cols = 0, fps = 60;
@@ -34,6 +35,7 @@ struct Settings {
     uint32_t seed = 42;
     int maxCols = 200; // ceiling for automatic detail only
     bool mouseRipple = false;
+    RippleStyle rippleStyle = RippleStyle::Ascii;
     double rippleRadius = 0.14, rippleStrength = 0.035;
     double rippleSpeed = 1.0;
     bool operator==(const Settings&) const = default;

@@ -19,10 +19,12 @@ int main() {
     s.maxCols = 640;
     assert(gf::stage(5, s, {1920, 1080}).a == 320);
     assert(gf::stage(5, s, {2560, 1600}).a == 427);
-    assert(gf::parseConfig(gf::serializeSettings(base)) == base);
+    auto serializedBase = gf::serializeSettings(base);
+    assert(serializedBase.at("ripple-style") == "ascii");
+    assert(gf::parseConfig(serializedBase) == base);
     assert(!gf::serializeSettings(s).contains("cols"));
     assert(!base.mouseRipple && base.rippleRadius == 0.14 && base.rippleStrength == 0.035 &&
-           base.rippleSpeed == 1.0);
+           base.rippleSpeed == 1.0 && base.rippleStyle == gf::RippleStyle::Ascii);
     auto ripple = gf::Options({"adjust", "--mouse-ripple", "--ripple-radius", "0.01",
                                "--ripple-strength", "0.5", "--ripple-speed", "4"});
     auto rippleSettings = gf::parseSettings(ripple.values);
@@ -32,6 +34,16 @@ int main() {
                .rippleSpeed == 0.2);
     assert(gf::parseSettings(gf::Options({"set", "wallpaper.png", "--ripple-speed", "2.5"}).values)
                .rippleSpeed == 2.5);
+    assert(gf::parseSettings(gf::Options({"daemon", "--ripple-style", "water"}).values).rippleStyle ==
+           gf::RippleStyle::Water);
+    assert(gf::parseSettings(gf::Options({"set", "wallpaper.png", "--ripple-style", "ascii"}).values)
+               .rippleStyle == gf::RippleStyle::Ascii);
+    auto water = gf::Options({"adjust", "--ripple-style", "water"});
+    auto waterSettings = gf::parseSettings(water.values);
+    assert(waterSettings.rippleStyle == gf::RippleStyle::Water);
+    auto waterRoundTrip =
+        gf::controlOptions(gf::Json{{"version", 1}, {"args", gf::controlArguments(water)}});
+    assert(gf::parseSettings(waterRoundTrip.values).rippleStyle == gf::RippleStyle::Water);
     assert(gf::parseSettings(gf::Options({"adjust", "--no-mouse-ripple", "--ripple-radius", "-1"})
                                  .values)
                .rippleRadius == 0.04);
@@ -43,6 +55,9 @@ int main() {
         gf::controlOptions(gf::Json{{"version", 1}, {"args", gf::controlArguments(off)}});
     assert(!gf::parseSettings(offRoundTrip.values).mouseRipple);
     assert(gf::parseConfig(gf::serializeSettings(rippleSettings)) == rippleSettings);
+    assert(gf::parseConfig(gf::serializeSettings(waterSettings)) == waterSettings);
+    assert(gf::parseSettings(gf::Json{{"ripple-style", "ascii"}}).rippleStyle ==
+           gf::RippleStyle::Ascii);
     assert(gf::parseSettings(gf::Json{{"ripple-speed", "0.7"}}).rippleSpeed == 0.7);
     for (gf::Args invalid : std::vector<gf::Args>{{"set", "p", "--cols", "0"},
                                                   {"adjust", "--max-cols", "7"},
@@ -52,7 +67,8 @@ int main() {
                                                   {"rotation"},
                                                   {"rotation", "--interval-minutes", "-1"},
                                                   {"playlist", "p", "--interval-minutes", "1.5"},
-                                                  {"set", "p", "--no-spaces", "--spaces"}}) {
+                                                  {"set", "p", "--no-spaces", "--spaces"},
+                                                  {"adjust", "--ripple-style", "glass"}}) {
         try {
             parse(invalid);
             assert(false);

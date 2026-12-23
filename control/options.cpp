@@ -50,7 +50,7 @@ Options::Options(const Args& a) {
         allowed = {"transition", "duration-ms", "start-cols", "cols",  "max-cols", "direction", "fps",
                    "seed",       "fit",         "mono",       "color", "spaces",   "no-spaces",
                    "mouse-ripple", "no-mouse-ripple", "ripple-radius", "ripple-strength",
-                   "ripple-speed"};
+                   "ripple-speed", "ripple-style"};
     if (command == "capture")
         allowed.insert({"from", "to", "dir", "size", "times", "seconds", "old-time", "old-cols",
                         "old-mono", "bench"});
@@ -155,7 +155,14 @@ Settings parseSettings(const Json& data, Settings s) {
             s.rippleStrength = clampedNumber(value, 0.005, 0.12);
         else if (k == "ripple-speed")
             s.rippleSpeed = clampedNumber(value, 0.2, 3.0);
-        else if (k == "mono")
+        else if (k == "ripple-style") {
+            if (value == "ascii")
+                s.rippleStyle = RippleStyle::Ascii;
+            else if (value == "water")
+                s.rippleStyle = RippleStyle::Water;
+            else
+                throw std::invalid_argument("Expected ascii or water for ripple-style");
+        } else if (k == "mono")
             s.mono = flag();
         else if (k == "color")
             s.mono = !flag();
@@ -172,7 +179,8 @@ Settings parseConfig(const Json& config) {
     static const std::set<std::string> keys = {"transition", "direction", "duration-ms", "start-cols",
                                                "cols",       "fps",       "seed",        "fit",
                                                "mono",       "spaces",    "max-cols", "mouse-ripple",
-                                               "ripple-radius", "ripple-strength", "ripple-speed"};
+                                               "ripple-radius", "ripple-strength", "ripple-speed",
+                                               "ripple-style"};
     for (const auto& [k, v] : config.items()) {
         if (!keys.contains(k))
             throw std::invalid_argument("Unknown config key " + k);
@@ -197,7 +205,8 @@ Json serializeSettings(const Settings& s) {
                    {"mouse-ripple", s.mouseRipple},
                    {"ripple-radius", s.rippleRadius},
                    {"ripple-strength", s.rippleStrength},
-                   {"ripple-speed", s.rippleSpeed}};
+                   {"ripple-speed", s.rippleSpeed},
+                   {"ripple-style", s.rippleStyle == RippleStyle::Ascii ? "ascii" : "water"}};
     if (s.cols)
         result["cols"] = s.cols;
     return result;

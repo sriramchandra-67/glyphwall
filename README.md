@@ -4,7 +4,7 @@
 
 Turn a photo or a looping video into an ASCII wallpaper for **Windows and Linux**. The old image falls away in colored letters. The next one starts with large characters that sharpen into fine detail.
 
-Optional **Mouse Ripple** shifts glyph density in a crisp, aspect-corrected wave as the cursor moves. It is off by default.
+Optional **Mouse Ripple** follows the cursor with a crisp, aspect-corrected ASCII glyph-ramp wave or watery UV distortion. It is off by default; select a style with `--ripple-style`.
 
 **[Download the Windows 11 x64 preview](https://github.com/tetsuyakaito/glyphwall/releases/download/v1.0.2/Glyphfall-1.0.2-x64-Setup.exe)** (unsigned, primary monitor only) · [Windows quickstart](#windows-x64) · [Linux quickstart](#linux-quickstart) · [Picker guide](#shared-picker-workflow)
 
@@ -267,6 +267,7 @@ g=./build/glyphfall
 | `--fit cover`, `--fit contain` | Center crop or letterbox, preserving the same composition at every level. |
 | `--mono`, `--color`, `--spaces`, `--no-spaces` | Use neutral ink or source colors. Spaces renders blank glyphs. Use `--no-spaces` to restore visible glyphs. |
 | `--mouse-ripple`, `--no-mouse-ripple` | Enable or disable the cursor shockwave. Default off. X11 and Windows track the cursor per output; Wayland uses surface pointer focus when available. |
+| `--ripple-style ascii\|water` | Select the ASCII glyph-ramp wave (default) or the watery UV-distortion wave. |
 | `--ripple-radius`, `--ripple-strength`, `--ripple-speed` | Radius defaults to 0.14 and clamps to 0.04–0.45. Strength defaults to 0.035 and clamps to 0.005–0.12. Speed defaults to 1.0 and clamps to 0.2–3.0; 1.0 is tuned for a slower, readable glyph wave. |
 | `--fps`, `--seed` | Default cap 60, range 1–240. Steady playback follows source cadence up to the cap. Default seed 42, range 0–2147483647. |
 
